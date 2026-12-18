@@ -69,7 +69,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.platform.LocalContext
 import com.evil.photoalbum.BuildConfig
 import com.evil.photoalbum.ui.theme.GlassBar
 import com.evil.photoalbum.ui.theme.GlassStroke
@@ -429,8 +428,6 @@ private fun MainScaffold(
 @Composable
 private fun UpdateDialog(state: AppUiState, viewModel: AppViewModel) {
     val update = state.availableUpdate ?: return
-    val context = LocalContext.current
-    val canInstall = context.packageManager.canRequestPackageInstalls()
     AlertDialog(
         onDismissRequest = { if (!state.updateDownloading) viewModel.dismissUpdateDialog() },
         title = { Text("Доступно обновление ${update.versionName}") },
@@ -479,13 +476,7 @@ private fun UpdateDialog(state: AppUiState, viewModel: AppViewModel) {
                 enabled = !state.updateDownloading && !state.updateChecking,
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text(
-                    when {
-                        state.updateDownloading -> "Скачиваю…"
-                        canInstall -> "Скачать и установить"
-                        else -> "Разрешить установку"
-                    }
-                )
+                Text(if (state.updateDownloading) "Скачиваю…" else "Скачать и установить")
             }
         },
         dismissButton = {
