@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +21,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -29,11 +34,16 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.TableRows
+import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -58,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,17 +78,27 @@ import coil.compose.AsyncImage
 import com.evil.photoalbum.AppUiState
 import com.evil.photoalbum.AppViewModel
 import com.evil.photoalbum.data.MediaItem
+import com.evil.photoalbum.util.QueueViewMode
 import com.evil.photoalbum.util.formatDate
+import com.evil.photoalbum.util.formatShortDate
 import com.evil.photoalbum.util.formatSize
+
+private fun viewModeIcon(mode: QueueViewMode): ImageVector = when (mode) {
+    QueueViewMode.LIST -> Icons.Rounded.ViewList
+    QueueViewMode.GRID -> Icons.Rounded.GridView
+    QueueViewMode.TABLE -> Icons.Rounded.TableRows
+}
 
 @Composable
 fun QueueScreen(state: AppUiState, viewModel: AppViewModel) {
     val queue = state.queue
+    val viewMode = state.queueViewMode
     var filterSource by remember { mutableStateOf<String?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
     var pickerItems by remember { mutableStateOf<List<MediaItem>?>(null) }
     var pendingDelete by remember { mutableStateOf<List<MediaItem>?>(null) }
+    var viewMenuOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(queue) {
         selectedIds = selectedIds.intersect(queue.map { it.id }.toSet())
@@ -91,28 +112,52 @@ fun QueueScreen(state: AppUiState, viewModel: AppViewModel) {
     val selectedItems = remember(queue, selectedIds) { queue.filter { it.id in selectedIds } }
     val allFilteredSelected = filtered.isNotEmpty() && filtered.all { it.id in selectedIds }
 
-    // Держим новые фото вверху: LazyColumn с ключами при вставке сверху удерживает старую
-    // первую карточку, из-за чего новое фото оказывалось бы выше видимой области.
+    // Держим новые фото вверху: LazyColumn/LazyVerticalGrid с ключами при вставке сверху
+    // удерживают старую первую карточку, из-за чего новое фото оказывалось бы выше видимой области.
     val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
     val topId = filtered.firstOrNull()?.id
     var lastTopId by remember { mutableStateOf(topId) }
     val openQueueRequests by viewModel.openQueueRequests.collectAsStateWithLifecycle()
     var handledOpenRequest by rememberSaveable { mutableIntStateOf(0) }
 
-    LaunchedEffect(effectiveFilter) {
-        if (filtered.isNotEmpty()) listState.scrollToItem(0)
+    LaunchedEffect(effectiveFilter, viewMode) {
+        if (filtered.isNotEmpty()) {
+            if (viewMode == QueueViewMode.GRID) gridState.scrollToItem(0) else listState.scrollToItem(0)
+        }
     }
     LaunchedEffect(topId) {
         if (topId != lastTopId) {
-            if (listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0)
+            val nearTop = if (viewMode == QueueViewMode.GRID) {
+                gridState.firstVisibleItemIndex <= 1
+            } else {
+                listState.firstVisibleItemIndex <= 1
+            }
+            if (nearTop) {
+                if (viewMode == QueueViewMode.GRID) gridState.scrollToItem(0) else listState.scrollToItem(0)
+            }
             lastTopId = topId
         }
     }
     LaunchedEffect(openQueueRequests) {
         if (openQueueRequests != handledOpenRequest) {
             handledOpenRequest = openQueueRequests
-            if (filtered.isNotEmpty()) listState.scrollToItem(0)
+            if (filtered.isNotEmpty()) {
+                if (viewMode == QueueViewMode.GRID) gridState.scrollToItem(0) else listState.scrollToItem(0)
+            }
         }
+    }
+
+    val itemClick: (MediaItem) -> Unit = { item ->
+        if (selectionMode) {
+            selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id
+        } else {
+            pickerItems = listOf(item)
+        }
+    }
+    val itemLongClick: (MediaItem) -> Unit = { item ->
+        selectionMode = true
+        selectedIds = selectedIds + item.id
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -149,6 +194,39 @@ fun QueueScreen(state: AppUiState, viewModel: AppViewModel) {
                             Text("Отмена")
                         }
                     } else if (queue.isNotEmpty()) {
+                        Box {
+                            IconButton(onClick = { viewMenuOpen = true }) {
+                                Icon(
+                                    imageVector = viewModeIcon(viewMode),
+                                    contentDescription = "Вид: ${viewMode.label}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = viewMenuOpen,
+                                onDismissRequest = { viewMenuOpen = false }
+                            ) {
+                                QueueViewMode.entries.forEach { mode ->
+                                    DropdownMenuItem(
+                                        text = { Text(mode.label) },
+                                        leadingIcon = { Icon(viewModeIcon(mode), contentDescription = null) },
+                                        trailingIcon = {
+                                            if (mode == viewMode) {
+                                                Icon(
+                                                    Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            viewMenuOpen = false
+                                            viewModel.setQueueViewMode(mode)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         TextButton(onClick = { selectionMode = true }) { Text("Выбрать") }
                     }
                 },
@@ -200,31 +278,71 @@ fun QueueScreen(state: AppUiState, viewModel: AppViewModel) {
                     )
                 }
             } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(filtered, key = { it.id }) { item ->
-                        QueueCard(
-                            item = item,
-                            selectionMode = selectionMode,
-                            selected = item.id in selectedIds,
-                            onClick = {
-                                if (selectionMode) {
-                                    selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id
-                                } else {
-                                    pickerItems = listOf(item)
-                                }
-                            },
-                            onLongClick = {
-                                selectionMode = true
-                                selectedIds = selectedIds + item.id
-                            },
-                            onSkip = { viewModel.skipPhotos(listOf(item)) },
-                            onDelete = { pendingDelete = listOf(item) }
-                        )
+                when (viewMode) {
+                    QueueViewMode.LIST -> {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(filtered, key = { "list-${it.id}" }) { item ->
+                                QueueCard(
+                                    item = item,
+                                    selectionMode = selectionMode,
+                                    selected = item.id in selectedIds,
+                                    onClick = { itemClick(item) },
+                                    onLongClick = { itemLongClick(item) },
+                                    onOpenPicker = { pickerItems = listOf(item) },
+                                    onSkip = { viewModel.skipPhotos(listOf(item)) },
+                                    onDelete = { pendingDelete = listOf(item) }
+                                )
+                            }
+                        }
+                    }
+                    QueueViewMode.GRID -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            state = gridState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            gridItems(filtered, key = { it.id }) { item ->
+                                QueueGridCard(
+                                    item = item,
+                                    selectionMode = selectionMode,
+                                    selected = item.id in selectedIds,
+                                    onClick = { itemClick(item) },
+                                    onLongClick = { itemLongClick(item) },
+                                    onOpenPicker = { pickerItems = listOf(item) },
+                                    onSkip = { viewModel.skipPhotos(listOf(item)) },
+                                    onDelete = { pendingDelete = listOf(item) }
+                                )
+                            }
+                        }
+                    }
+                    QueueViewMode.TABLE -> {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(filtered, key = { "table-${it.id}" }) { item ->
+                                QueueTableRow(
+                                    item = item,
+                                    selectionMode = selectionMode,
+                                    selected = item.id in selectedIds,
+                                    onClick = { itemClick(item) },
+                                    onLongClick = { itemLongClick(item) },
+                                    onOpenPicker = { pickerItems = listOf(item) },
+                                    onSkip = { viewModel.skipPhotos(listOf(item)) },
+                                    onDelete = { pendingDelete = listOf(item) }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -319,10 +437,13 @@ private fun QueueCard(
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onOpenPicker: () -> Unit,
     onSkip: () -> Unit,
     onDelete: () -> Unit
 ) {
     val shape = RoundedCornerShape(20.dp)
+    val thumbSize = 120.dp
+    val thumbShape = RoundedCornerShape(18.dp)
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -338,30 +459,30 @@ private fun QueueCard(
                     contentDescription = item.displayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(92.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(thumbSize)
+                        .clip(thumbShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 )
                 if (selectionMode) {
                     Box(
                         Modifier
-                            .size(92.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(thumbSize)
+                            .clip(thumbShape)
                             .background(
                                 if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.Transparent
                             )
                             .border(
                                 width = if (selected) 2.dp else 1.dp,
                                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                shape = RoundedCornerShape(14.dp)
+                                shape = thumbShape
                             )
                     )
                     if (selected) {
                         Box(
                             Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(5.dp)
-                                .size(22.dp)
+                                .padding(7.dp)
+                                .size(24.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary),
                             contentAlignment = Alignment.Center
@@ -370,7 +491,7 @@ private fun QueueCard(
                                 Icons.Rounded.Check,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -415,9 +536,9 @@ private fun QueueCard(
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FilledTonalButton(
-                            onClick = onClick,
+                            onClick = onOpenPicker,
                             modifier = Modifier.height(34.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             shape = RoundedCornerShape(11.dp)
                         ) {
                             Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -425,23 +546,279 @@ private fun QueueCard(
                             Text("В альбом", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick = onSkip, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onSkip, modifier = Modifier.size(32.dp)) {
                             Icon(
                                 Icons.Rounded.VisibilityOff,
                                 contentDescription = "Оставить как есть",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
-                        IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
                             Icon(
                                 Icons.Rounded.DeleteOutline,
                                 contentDescription = "Удалить",
                                 tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QueueGridCard(
+    item: MediaItem,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onOpenPicker: () -> Unit,
+    onSkip: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val shape = RoundedCornerShape(18.dp)
+    ElevatedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = shape,
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+    ) {
+        Column {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            ) {
+                AsyncImage(
+                    model = item.uri,
+                    contentDescription = item.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Surface(
+                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        item.source,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+                if (selectionMode) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.Transparent
+                            )
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                            )
+                    )
+                    if (selected) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Column(Modifier.padding(10.dp)) {
+                Text(
+                    item.displayName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "${formatShortDate(item.dateAddedMs)} · ${formatSize(item.size)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!selectionMode) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalButton(
+                            onClick = onOpenPicker,
+                            modifier = Modifier.height(32.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                "В альбом",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = onSkip, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                Icons.Rounded.VisibilityOff,
+                                contentDescription = "Оставить как есть",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = "Удалить",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QueueTableRow(
+    item: MediaItem,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onOpenPicker: () -> Unit,
+    onSkip: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val thumbShape = RoundedCornerShape(10.dp)
+    ElevatedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = shape,
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(58.dp)) {
+                AsyncImage(
+                    model = item.uri,
+                    contentDescription = item.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(thumbShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                )
+                if (selectionMode) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clip(thumbShape)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.Transparent
+                            )
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                shape = thumbShape
+                            )
+                    )
+                    if (selected) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(3.dp)
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    item.displayName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "${item.source} · ${formatShortDate(item.dateAddedMs)} · ${formatSize(item.size)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!selectionMode) {
+                IconButton(onClick = onOpenPicker, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Rounded.CreateNewFolder,
+                        contentDescription = "В альбом",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = onSkip, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Rounded.VisibilityOff,
+                        contentDescription = "Оставить как есть",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = "Удалить",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             }
         }

@@ -15,6 +15,7 @@ import com.evil.photoalbum.data.ObjectEntity
 import com.evil.photoalbum.data.ProcessedMediaEntity
 import com.evil.photoalbum.service.MediaWatchService
 import com.evil.photoalbum.util.FolderNames
+import com.evil.photoalbum.util.QueueViewMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -50,7 +51,8 @@ data class AppUiState(
     val albums: List<AlbumUi> = emptyList(),
     val backgroundWatchEnabled: Boolean = true,
     val excludedFolders: List<String> = emptyList(),
-    val thresholdSec: Long = 0L
+    val thresholdSec: Long = 0L,
+    val queueViewMode: QueueViewMode = QueueViewMode.LIST
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -90,6 +92,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val watchEnabled = settings.backgroundWatchEnabled
         val excluded = settings.excludedFolders
         val threshold = settings.minDateAddedSec
+        val viewMode = QueueViewMode.fromKey(settings.queueViewMode)
 
         if (!access) {
             _ui.update {
@@ -100,7 +103,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     onboardingDone = onboardingDone,
                     backgroundWatchEnabled = watchEnabled,
                     excludedFolders = excluded.sorted(),
-                    thresholdSec = threshold
+                    thresholdSec = threshold,
+                    queueViewMode = viewMode
                 )
             }
             return
@@ -149,7 +153,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 albums = albumUis,
                 backgroundWatchEnabled = watchEnabled,
                 excludedFolders = excluded.sorted(),
-                thresholdSec = threshold
+                thresholdSec = threshold,
+                queueViewMode = viewMode
             )
         }
     }
@@ -413,6 +418,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ---------------------------------------------------------------- Settings
+
+    fun setQueueViewMode(mode: QueueViewMode) {
+        settings.queueViewMode = mode.key
+        _ui.update { it.copy(queueViewMode = mode) }
+    }
 
     fun setBackgroundWatchEnabled(enabled: Boolean) {
         settings.backgroundWatchEnabled = enabled

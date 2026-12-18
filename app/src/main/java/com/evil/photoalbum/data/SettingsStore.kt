@@ -1,6 +1,7 @@
 package com.evil.photoalbum.data
 
 import android.content.Context
+import com.evil.photoalbum.util.QueueViewMode
 
 class SettingsStore(context: Context) {
     private val prefs = context.applicationContext
@@ -36,6 +37,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getStringSet(KEY_EXCLUDED_FOLDERS, emptySet())?.toSet() ?: emptySet()
         set(value) = prefs.edit().putStringSet(KEY_EXCLUDED_FOLDERS, value).apply()
 
+    /** Выбранный режим отображения очереди: list / grid / table. */
+    var queueViewMode: String
+        get() = prefs.getString(KEY_QUEUE_VIEW_MODE, QueueViewMode.LIST.key) ?: QueueViewMode.LIST.key
+        set(value) = prefs.edit().putString(KEY_QUEUE_VIEW_MODE, value).apply()
+
     companion object {
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_SEEDED = "seeded"
@@ -44,5 +50,6 @@ class SettingsStore(context: Context) {
         private const val KEY_SERVICE_RUNNING = "service_running"
         private const val KEY_WORKER_LAST_CHECK = "worker_last_check_sec"
         private const val KEY_EXCLUDED_FOLDERS = "excluded_folders"
+        private const val KEY_QUEUE_VIEW_MODE = "queue_view_mode"
     }
 }
