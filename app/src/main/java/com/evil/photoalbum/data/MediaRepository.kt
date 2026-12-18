@@ -10,7 +10,10 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import com.evil.photoalbum.util.FolderNames
+import com.evil.photoalbum.util.ScreenshotTextAnalyzer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class MoveOutcome(
@@ -32,6 +35,7 @@ class MediaRepository(
     private val appContext = context.applicationContext
     private val resolver: ContentResolver get() = appContext.contentResolver
     private val collection: Uri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    private val mediaAlbumMutex = Mutex()
 
     fun hasAllFilesAccess(): Boolean = Environment.isExternalStorageManager()
 
@@ -456,6 +460,31 @@ class MediaRepository(
             }
             MoveOutcome(successCount = success, failures = failures, targetFolder = targetFolder)
         }
+
+    /**
+     * Возвращает альбом «Посмотреть», создавая его при необходимости,
+     * и гарантирует наличие объектов «Фильмы» и «Сериалы».
+     */
+    suspend fun ensureMediaAlbum(): Long = withContext(Dispatchers.IO) {
+        mediaAlbumMutex.withLock {
+            val albumName = ScreenshotTextAnalyzer.ALBUM_NAME
+            val existing = db.albumDao().getAlbums()
+            val album = existing.firstOrNull { it.name.equals(albumName, ignoreCase = true) }
+            val albumId = if (album == null) {
+                db.albumDao().insertAlbum(AlbumEntity(name = albumName))
+            } else {
+                album.id
+            }
+            val currentObjects = db.albumDao().getObjectsForAlbum(albumId)
+            listOf(ScreenshotTextAnalyzer.OBJECT_MOVIES, ScreenshotTextAnalyzer.OBJECT_SERIES)
+                .forEach { objName ->
+                    if (currentObjects.none { it.name.equals(objName, ignoreCase = true) }) {
+                        db.albumDao().insertObject(ObjectEntity(albumId = albumId, name = objName))
+                    }
+                }
+            albumId
+        }
+    }
 
     companion object {
         private const val TAG = "MediaRepository"

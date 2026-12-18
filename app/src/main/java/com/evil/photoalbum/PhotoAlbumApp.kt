@@ -7,8 +7,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.evil.photoalbum.data.AppDatabase
 import com.evil.photoalbum.data.MediaRepository
+import com.evil.photoalbum.data.RecognitionCache
 import com.evil.photoalbum.data.SettingsStore
 import com.evil.photoalbum.notify.Notifications
+import com.evil.photoalbum.recognition.TesseractOcr
 import com.evil.photoalbum.service.WatchWorker
 import com.evil.photoalbum.update.UpdateRepository
 import java.util.concurrent.TimeUnit
@@ -18,6 +20,8 @@ class AppContainer(context: Context) {
     val db: AppDatabase = AppDatabase.get(context)
     val repository: MediaRepository = MediaRepository(context, db, settings)
     val updateRepository: UpdateRepository = UpdateRepository(context)
+    val recognitionCache: RecognitionCache = RecognitionCache(context)
+    val screenshotOcr: TesseractOcr = TesseractOcr(context)
 }
 
 class PhotoAlbumApp : Application() {

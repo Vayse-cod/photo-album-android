@@ -42,6 +42,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_QUEUE_VIEW_MODE, QueueViewMode.LIST.key) ?: QueueViewMode.LIST.key
         set(value) = prefs.edit().putString(KEY_QUEUE_VIEW_MODE, value).apply()
 
+    /** Умное распознавание фильмов/сериалов на скриншотах (офлайн-OCR). */
+    var smartRecognizeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SMART_RECOGNIZE, true)
+        set(value) = prefs.edit().putBoolean(KEY_SMART_RECOGNIZE, value).apply()
+
+    /** Создан ли служебный альбом «Посмотреть» с объектами «Фильмы»/«Сериалы». */
+    var mediaAlbumSeeded: Boolean
+        get() = prefs.getBoolean(KEY_MEDIA_ALBUM_SEEDED, false)
+        set(value) = prefs.edit().putBoolean(KEY_MEDIA_ALBUM_SEEDED, value).apply()
+
     companion object {
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_SEEDED = "seeded"
@@ -51,5 +61,7 @@ class SettingsStore(context: Context) {
         private const val KEY_WORKER_LAST_CHECK = "worker_last_check_sec"
         private const val KEY_EXCLUDED_FOLDERS = "excluded_folders"
         private const val KEY_QUEUE_VIEW_MODE = "queue_view_mode"
+        private const val KEY_SMART_RECOGNIZE = "smart_recognize_enabled"
+        private const val KEY_MEDIA_ALBUM_SEEDED = "media_album_seeded"
     }
 }

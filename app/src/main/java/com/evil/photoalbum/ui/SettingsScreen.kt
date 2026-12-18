@@ -148,6 +148,24 @@ fun SettingsScreen(state: AppUiState, viewModel: AppViewModel) {
                     )
                 }
 
+                SettingsCard(title = "Умное распознавание") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Распознавать фильмы и сериалы", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(
+                                "Офлайн-OCR ищет название на скриншотах и предлагает перенести в «Посмотреть → Фильмы/Сериалы»",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = state.smartRecognitionEnabled,
+                            onCheckedChange = { viewModel.setSmartRecognitionEnabled(it) }
+                        )
+                    }
+                }
+
                 SettingsCard(title = "Обновления") {
                     Text(
                         "Установлена версия ${BuildConfig.VERSION_NAME}. Приложение проверит новые релизы на GitHub и предложит скачать APK.",

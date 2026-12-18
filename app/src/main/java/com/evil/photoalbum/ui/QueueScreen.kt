@@ -34,10 +34,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TableRows
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -80,7 +83,9 @@ import com.evil.photoalbum.AppUiState
 import com.evil.photoalbum.AppViewModel
 import com.evil.photoalbum.data.MediaItem
 import com.evil.photoalbum.ui.theme.GlassStroke
+import com.evil.photoalbum.util.MediaKind
 import com.evil.photoalbum.util.QueueViewMode
+import com.evil.photoalbum.util.ScreenSuggestion
 import com.evil.photoalbum.util.formatDate
 import com.evil.photoalbum.util.formatShortDate
 import com.evil.photoalbum.util.formatSize
@@ -95,6 +100,7 @@ private fun viewModeIcon(mode: QueueViewMode): ImageVector = when (mode) {
 fun QueueScreen(state: AppUiState, viewModel: AppViewModel) {
     val queue = state.queue
     val viewMode = state.queueViewMode
+    val suggestions = state.suggestions
     var filterSource by remember { mutableStateOf<String?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
@@ -293,6 +299,8 @@ fun QueueScreen(state: AppUiState, viewModel: AppViewModel) {
                                     item = item,
                                     selectionMode = selectionMode,
                                     selected = item.id in selectedIds,
+                                    suggestion = suggestions[item.id],
+                                    onApplySuggestion = { viewModel.applySuggestion(item, suggestions[item.id]) },
                                     onClick = { itemClick(item) },
                                     onLongClick = { itemLongClick(item) },
                                     onOpenPicker = { pickerItems = listOf(item) },
@@ -316,6 +324,8 @@ fun QueueScreen(state: AppUiState, viewModel: AppViewModel) {
                                     item = item,
                                     selectionMode = selectionMode,
                                     selected = item.id in selectedIds,
+                                    suggestion = suggestions[item.id],
+                                    onApplySuggestion = { viewModel.applySuggestion(item, suggestions[item.id]) },
                                     onClick = { itemClick(item) },
                                     onLongClick = { itemLongClick(item) },
                                     onOpenPicker = { pickerItems = listOf(item) },
@@ -333,16 +343,26 @@ fun QueueScreen(state: AppUiState, viewModel: AppViewModel) {
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(filtered, key = { "table-${it.id}" }) { item ->
-                                QueueTableRow(
-                                    item = item,
-                                    selectionMode = selectionMode,
-                                    selected = item.id in selectedIds,
-                                    onClick = { itemClick(item) },
-                                    onLongClick = { itemLongClick(item) },
-                                    onOpenPicker = { pickerItems = listOf(item) },
-                                    onSkip = { viewModel.skipPhotos(listOf(item)) },
-                                    onDelete = { pendingDelete = listOf(item) }
-                                )
+                                Column {
+                                    val suggestion = suggestions[item.id]
+                                    QueueTableRow(
+                                        item = item,
+                                        selectionMode = selectionMode,
+                                        selected = item.id in selectedIds,
+                                        onClick = { itemClick(item) },
+                                        onLongClick = { itemLongClick(item) },
+                                        onOpenPicker = { pickerItems = listOf(item) },
+                                        onSkip = { viewModel.skipPhotos(listOf(item)) },
+                                        onDelete = { pendingDelete = listOf(item) }
+                                    )
+                                    if (!selectionMode && suggestion != null) {
+                                        SuggestionPill(
+                                            suggestion = suggestion,
+                                            onClick = { viewModel.applySuggestion(item, suggestion) },
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -422,6 +442,7 @@ fun QueueScreen(state: AppUiState, viewModel: AppViewModel) {
         AlbumPickerSheet(
             items = items,
             albums = state.albums,
+            suggestion = if (items.size == 1) state.suggestions[items[0].id] else null,
             viewModel = viewModel,
             onDismiss = {
                 pickerItems = null
@@ -438,6 +459,8 @@ private fun QueueCard(
     item: MediaItem,
     selectionMode: Boolean,
     selected: Boolean,
+    suggestion: ScreenSuggestion?,
+    onApplySuggestion: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onOpenPicker: () -> Unit,
@@ -540,6 +563,13 @@ private fun QueueCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
                 )
+                if (!selectionMode && suggestion != null) {
+                    Spacer(Modifier.height(6.dp))
+                    SuggestionPill(
+                        suggestion = suggestion,
+                        onClick = onApplySuggestion
+                    )
+                }
                 if (!selectionMode) {
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -583,6 +613,8 @@ private fun QueueGridCard(
     item: MediaItem,
     selectionMode: Boolean,
     selected: Boolean,
+    suggestion: ScreenSuggestion?,
+    onApplySuggestion: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onOpenPicker: () -> Unit,
@@ -675,6 +707,13 @@ private fun QueueGridCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (!selectionMode && suggestion != null) {
+                    Spacer(Modifier.height(6.dp))
+                    SuggestionPill(
+                        suggestion = suggestion,
+                        onClick = onApplySuggestion
+                    )
+                }
                 if (!selectionMode) {
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -832,6 +871,58 @@ private fun QueueTableRow(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionPill(
+    suggestion: ScreenSuggestion,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val icon = if (suggestion.kind == MediaKind.MOVIE) Icons.Rounded.Movie else Icons.Rounded.Tv
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        border = BorderStroke(1.dp, GlassStroke)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(Modifier.width(5.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "${suggestion.kind.label} · ${suggestion.title}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "→ ${suggestion.albumName} — ${suggestion.objectName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = "Перенести по подсказке",
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(15.dp)
+            )
         }
     }
 }

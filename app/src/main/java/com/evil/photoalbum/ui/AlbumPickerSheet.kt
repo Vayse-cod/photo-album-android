@@ -31,7 +31,9 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,17 +68,23 @@ import com.evil.photoalbum.data.MediaItem
 import com.evil.photoalbum.ui.theme.GlassSheet
 import com.evil.photoalbum.ui.theme.GlassStroke
 import com.evil.photoalbum.util.FolderNames
+import com.evil.photoalbum.util.MediaKind
+import com.evil.photoalbum.util.ScreenSuggestion
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumPickerSheet(
     items: List<MediaItem>,
     albums: List<AlbumUi>,
+    suggestion: ScreenSuggestion? = null,
     viewModel: AppViewModel,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedAlbumId by remember { mutableStateOf<Long?>(null) }
+    val suggestedAlbum = remember(suggestion, albums) {
+        suggestion?.let { s -> albums.firstOrNull { it.album.name.equals(s.albumName, ignoreCase = true) } }
+    }
+    var selectedAlbumId by remember { mutableStateOf(suggestedAlbum?.album?.id) }
     var pendingAlbum by remember { mutableStateOf<AlbumEntity?>(null) }
     var transferring by remember { mutableStateOf(false) }
 
@@ -127,6 +135,7 @@ fun AlbumPickerSheet(
                 ObjectStage(
                     items = items,
                     albumUi = resolvedAlbum,
+                    suggestion = suggestion,
                     transferring = transferring,
                     onBack = { selectedAlbumId = null },
                     onTransfer = { objectRaw ->
@@ -285,13 +294,18 @@ private fun AlbumListStage(
 private fun ObjectStage(
     items: List<MediaItem>,
     albumUi: AlbumUi,
+    suggestion: ScreenSuggestion?,
     transferring: Boolean,
     onBack: () -> Unit,
     onTransfer: (String?) -> Unit
 ) {
     val albumId = albumUi.album.id
+    val suggestedForAlbum = suggestion?.takeIf { it.albumName.equals(albumUi.album.name, ignoreCase = true) }
+    val suggestedObjectName = suggestedForAlbum?.let { s ->
+        albumUi.objects.firstOrNull { it.name.equals(s.objectName, ignoreCase = true) }?.name
+    }
     var customMode by remember(albumId) { mutableStateOf(false) }
-    var selectedObject by remember(albumId) { mutableStateOf<String?>(null) }
+    var selectedObject by remember(albumId) { mutableStateOf<String?>(suggestedObjectName) }
     var customText by remember(albumId) { mutableStateOf("") }
     val objects = albumUi.objects
 
@@ -324,6 +338,42 @@ private fun ObjectStage(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (suggestedForAlbum != null) {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(1.dp, GlassStroke)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (suggestedForAlbum.kind == MediaKind.MOVIE) Icons.Rounded.Movie else Icons.Rounded.Tv,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Распознано: ${suggestedForAlbum.kind.label} · «${suggestedForAlbum.title}»",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "Предлагаем: ${suggestedForAlbum.albumName} → ${suggestedForAlbum.objectName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(14.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),

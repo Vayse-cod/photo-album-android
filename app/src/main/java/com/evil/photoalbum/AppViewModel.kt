@@ -18,6 +18,9 @@ import com.evil.photoalbum.update.UpdateCheckResult
 import com.evil.photoalbum.update.UpdateInfo
 import com.evil.photoalbum.util.FolderNames
 import com.evil.photoalbum.util.QueueViewMode
+import com.evil.photoalbum.util.ScreenSuggestion
+import com.evil.photoalbum.util.ScreenshotTextAnalyzer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -58,7 +61,9 @@ data class AppUiState(
     val availableUpdate: UpdateInfo? = null,
     val updateChecking: Boolean = false,
     val updateDownloading: Boolean = false,
-    val updateProgress: Float? = null
+    val updateProgress: Float? = null,
+    val smartRecognitionEnabled: Boolean = true,
+    val suggestions: Map<Long, ScreenSuggestion> = emptyMap()
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -79,6 +84,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val refreshMutex = Mutex()
     private var mediaChangeJob: Job? = null
     private var autoUpdateChecked = false
+    private val ocrPending = ArrayDeque<MediaItem>()
+    private val ocrQueuedIds = mutableSetOf<Long>()
+    private var ocrWorkerJob: Job? = null
 
     init {
         refresh()
@@ -100,6 +108,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val excluded = settings.excludedFolders
         val threshold = settings.minDateAddedSec
         val viewMode = QueueViewMode.fromKey(settings.queueViewMode)
+        val smartEnabled = settings.smartRecognizeEnabled
 
         if (!access) {
             _ui.update {
@@ -111,7 +120,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     backgroundWatchEnabled = watchEnabled,
                     excludedFolders = excluded.sorted(),
                     thresholdSec = threshold,
-                    queueViewMode = viewMode
+                    queueViewMode = viewMode,
+                    smartRecognitionEnabled = smartEnabled
                 )
             }
             return
@@ -119,6 +129,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
         val all = repository.getAllImages()
         val processed = repository.getProcessed()
+        if (smartEnabled && !settings.mediaAlbumSeeded) {
+            repository.ensureMediaAlbum()
+            settings.mediaAlbumSeeded = true
+        }
         val albums = repository.getAlbums()
         val objects = repository.getObjects()
 
@@ -148,6 +162,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val albumPhotos = all.filter { FolderNames.isInAlbumRoot(it.relativePath) }
         val albumUis = buildAlbumUis(albums, objects, albumPhotos)
 
+        val cachedSuggestions = HashMap<Long, ScreenSuggestion>()
+        val uncachedScreenshots = ArrayList<MediaItem>()
+        if (smartEnabled) {
+            for (item in queue) {
+                if (item.source == "Скриншот") {
+                    val cached = container.recognitionCache.get(item)
+                    if (cached.analyzed) {
+                        cached.suggestion?.let { cachedSuggestions[item.id] = it }
+                    } else {
+                        uncachedScreenshots.add(item)
+                    }
+                }
+            }
+        }
+        val queueIds = queue.map { it.id }.toSet()
+        val mergedSuggestions = _ui.value.suggestions.filterKeys { it in queueIds } + cachedSuggestions
+
         _ui.update { state ->
             state.copy(
                 loaded = true,
@@ -161,8 +192,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 backgroundWatchEnabled = watchEnabled,
                 excludedFolders = excluded.sorted(),
                 thresholdSec = threshold,
-                queueViewMode = viewMode
+                queueViewMode = viewMode,
+                smartRecognitionEnabled = smartEnabled,
+                suggestions = mergedSuggestions
             )
+        }
+        if (smartEnabled && uncachedScreenshots.isNotEmpty()) {
+            enqueueOcr(uncachedScreenshots)
         }
     }
 
@@ -423,6 +459,80 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 postMessage(it.message ?: "Не удалось удалить альбом")
                 onDone(false)
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- Recognition (OCR)
+
+    private fun enqueueOcr(items: List<MediaItem>) {
+        if (!_ui.value.smartRecognitionEnabled) return
+        var added = false
+        for (item in items) {
+            if (ocrQueuedIds.add(item.id)) {
+                ocrPending.addLast(item)
+                added = true
+            }
+        }
+        if (added && ocrWorkerJob?.isActive != true) {
+            ocrWorkerJob = viewModelScope.launch { runOcrWorker() }
+        }
+    }
+
+    private suspend fun runOcrWorker() {
+        while (true) {
+            val item = ocrPending.removeFirstOrNull() ?: break
+            try {
+                if (!settings.smartRecognizeEnabled) {
+                    ocrPending.clear()
+                    ocrQueuedIds.clear()
+                    break
+                }
+                val lines = container.screenshotOcr.recognize(item.uri)
+                val suggestion = ScreenshotTextAnalyzer.analyze(lines)
+                container.recognitionCache.put(item, suggestion)
+                if (suggestion != null) {
+                    _ui.update { state ->
+                        if (state.queue.any { it.id == item.id }) {
+                            state.copy(suggestions = state.suggestions + (item.id to suggestion))
+                        } else {
+                            state
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "OCR не удался для ${item.displayName}: ${e.message}")
+            } finally {
+                ocrQueuedIds.remove(item.id)
+            }
+        }
+        ocrWorkerJob = null
+    }
+
+    private fun cancelOcr() {
+        ocrPending.clear()
+        ocrQueuedIds.clear()
+        ocrWorkerJob?.cancel()
+        ocrWorkerJob = null
+    }
+
+    fun setSmartRecognitionEnabled(enabled: Boolean) {
+        settings.smartRecognizeEnabled = enabled
+        if (!enabled) {
+            cancelOcr()
+            _ui.update { it.copy(smartRecognitionEnabled = false, suggestions = emptyMap()) }
+        } else {
+            _ui.update { it.copy(smartRecognitionEnabled = true) }
+        }
+        refresh()
+    }
+
+    fun applySuggestion(item: MediaItem, suggestion: ScreenSuggestion?) {
+        if (suggestion == null) return
+        viewModelScope.launch {
+            val albumId = withContext(Dispatchers.IO) { repository.ensureMediaAlbum() }
+            moveToAlbum(listOf(item), albumId, suggestion.objectName) { }
         }
     }
 
