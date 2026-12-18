@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -31,9 +32,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.evil.photoalbum.BuildConfig
+import com.evil.photoalbum.ui.theme.GlassHeader
+import com.evil.photoalbum.ui.theme.GlassStroke
 import com.evil.photoalbum.AppUiState
 import com.evil.photoalbum.AppViewModel
 import com.evil.photoalbum.util.formatDate
@@ -75,14 +81,14 @@ fun SettingsScreen(state: AppUiState, viewModel: AppViewModel) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 32.dp)
     ) {
         stickyHeader {
             TopAppBar(
                 title = { Text("Настройки", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold) },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = GlassHeader,
                     titleContentColor = MaterialTheme.colorScheme.onBackground
                 )
             )
@@ -140,6 +146,30 @@ fun SettingsScreen(state: AppUiState, viewModel: AppViewModel) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+
+                SettingsCard(title = "Обновления") {
+                    Text(
+                        "Установлена версия ${BuildConfig.VERSION_NAME}. Приложение проверит новые релизы на GitHub и предложит скачать APK.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { viewModel.checkForUpdates(manual = true) },
+                        enabled = !state.updateChecking && !state.updateDownloading,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (state.updateChecking) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Проверяю…")
+                        } else {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Проверить обновления")
+                        }
+                    }
                 }
 
                 SettingsCard(title = "Галерея") {
@@ -253,7 +283,7 @@ fun SettingsScreen(state: AppUiState, viewModel: AppViewModel) {
                 }
 
                 Text(
-                    "ФотоАльбом 1.0 · работает локально, без интернета\nАльбомы сохраняются в Pictures/ФотоАльбомы",
+                    "ФотоАльбом ${BuildConfig.VERSION_NAME} · фото обрабатываются локально; интернет — только для проверки обновлений на GitHub\nАльбомы сохраняются в Pictures/ФотоАльбомы",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
@@ -275,7 +305,7 @@ fun SettingsScreen(state: AppUiState, viewModel: AppViewModel) {
 @Composable
 private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().border(1.dp, GlassStroke, RoundedCornerShape(20.dp)),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
     ) {

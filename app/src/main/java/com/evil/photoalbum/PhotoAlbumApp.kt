@@ -10,12 +10,14 @@ import com.evil.photoalbum.data.MediaRepository
 import com.evil.photoalbum.data.SettingsStore
 import com.evil.photoalbum.notify.Notifications
 import com.evil.photoalbum.service.WatchWorker
+import com.evil.photoalbum.update.UpdateRepository
 import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Context) {
     val settings: SettingsStore = SettingsStore(context)
     val db: AppDatabase = AppDatabase.get(context)
     val repository: MediaRepository = MediaRepository(context, db, settings)
+    val updateRepository: UpdateRepository = UpdateRepository(context)
 }
 
 class PhotoAlbumApp : Application() {

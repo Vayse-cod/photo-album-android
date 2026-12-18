@@ -14,76 +14,84 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.evil.photoalbum.R
 
+// Палитра CachyOS (циан/бирюза/мятный) в «морозном стекле».
 val CachyTeal = Color(0xFF00AA88)
 val CachyCyan = Color(0xFF00CCFF)
 val CachyMint = Color(0xFF00FFCC)
 val CachyInk = Color(0xFF001419)
 
-private val Inter = FontFamily(
+// Токены стекла: тонкая ледяная обводка, плавающая панель навигации, закреплённая шапка.
+val GlassStroke = Color(0x3DC7EEFF)
+val GlassBar = Color(0xB3081B2A)
+val GlassHeader = Color(0xE607161F)
+val GlassSheet = Color(0xF80A1C2A)
+
+private val CachyFont = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
     Font(R.font.inter_medium, FontWeight.Medium),
     Font(R.font.inter_semibold, FontWeight.SemiBold),
     Font(R.font.inter_bold, FontWeight.Bold)
 )
 
-private val CachyDarkColors = darkColorScheme(
-    primary = Color(0xFF00CCFF),
-    onPrimary = Color(0xFF001820),
-    primaryContainer = Color(0xFF0B4657),
-    onPrimaryContainer = Color(0xFFCCF5FF),
-    inversePrimary = Color(0xFF66E0FF),
-    secondary = Color(0xFF00AA88),
-    onSecondary = Color(0xFF00120D),
-    secondaryContainer = Color(0xFF06483A),
-    onSecondaryContainer = Color(0xFF99FFEF),
-    tertiary = Color(0xFF00FFCC),
-    onTertiary = Color(0xFF00201A),
-    tertiaryContainer = Color(0xFF00594A),
-    onTertiaryContainer = Color(0xFF99FFEF),
-    background = Color(0xFF050E10),
-    onBackground = Color(0xFFE6F3F5),
-    surface = Color(0xFF071416),
-    onSurface = Color(0xFFE6F3F5),
-    surfaceVariant = Color(0xFF123034),
-    onSurfaceVariant = Color(0xFF9DB6BA),
-    surfaceTint = Color(0xFF00CCFF),
-    inverseSurface = Color(0xFF0F3036),
-    inverseOnSurface = Color(0xFFE6F3F5),
-    error = Color(0xFFFF6B7A),
-    onError = Color(0xFF3A0010),
-    errorContainer = Color(0xFF6B1522),
-    onErrorContainer = Color(0xFFFFDAD9),
-    outline = Color(0xFF5B8388),
-    outlineVariant = Color(0xFF1C3B40),
-    scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFF1F4247),
-    surfaceDim = Color(0xFF050E10),
-    surfaceContainerLowest = Color(0xFF0A191C),
-    surfaceContainerLow = Color(0xFF0D2023),
-    surfaceContainer = Color(0xFF10262A),
-    surfaceContainerHigh = Color(0xFF142E32),
-    surfaceContainerHighest = Color(0xFF19363A)
-)
-
-private val AppTypography = Typography().let { base ->
+private val AppTypography: Typography = Typography().let { base ->
     base.copy(
-        displayLarge = base.displayLarge.copy(fontFamily = Inter),
-        displayMedium = base.displayMedium.copy(fontFamily = Inter),
-        displaySmall = base.displaySmall.copy(fontFamily = Inter),
-        headlineLarge = base.headlineLarge.copy(fontFamily = Inter),
-        headlineMedium = base.headlineMedium.copy(fontFamily = Inter, letterSpacing = (-0.4).sp),
-        headlineSmall = base.headlineSmall.copy(fontFamily = Inter),
-        titleLarge = base.titleLarge.copy(fontFamily = Inter, letterSpacing = (-0.2).sp),
-        titleMedium = base.titleMedium.copy(fontFamily = Inter),
-        titleSmall = base.titleSmall.copy(fontFamily = Inter),
-        bodyLarge = base.bodyLarge.copy(fontFamily = Inter),
-        bodyMedium = base.bodyMedium.copy(fontFamily = Inter),
-        bodySmall = base.bodySmall.copy(fontFamily = Inter),
-        labelLarge = base.labelLarge.copy(fontFamily = Inter),
-        labelMedium = base.labelMedium.copy(fontFamily = Inter),
-        labelSmall = base.labelSmall.copy(fontFamily = Inter)
+        displayLarge = base.displayLarge.copy(fontFamily = CachyFont),
+        displayMedium = base.displayMedium.copy(fontFamily = CachyFont),
+        displaySmall = base.displaySmall.copy(fontFamily = CachyFont),
+        headlineLarge = base.headlineLarge.copy(fontFamily = CachyFont),
+        headlineMedium = base.headlineMedium.copy(fontFamily = CachyFont, letterSpacing = (-0.4).sp),
+        headlineSmall = base.headlineSmall.copy(fontFamily = CachyFont),
+        titleLarge = base.titleLarge.copy(fontFamily = CachyFont, letterSpacing = (-0.2).sp),
+        titleMedium = base.titleMedium.copy(fontFamily = CachyFont),
+        titleSmall = base.titleSmall.copy(fontFamily = CachyFont),
+        bodyLarge = base.bodyLarge.copy(fontFamily = CachyFont),
+        bodyMedium = base.bodyMedium.copy(fontFamily = CachyFont),
+        bodySmall = base.bodySmall.copy(fontFamily = CachyFont),
+        labelLarge = base.labelLarge.copy(fontFamily = CachyFont),
+        labelMedium = base.labelMedium.copy(fontFamily = CachyFont),
+        labelSmall = base.labelSmall.copy(fontFamily = CachyFont)
     )
 }
+
+private val FrostDarkColors = darkColorScheme(
+    primary = Color(0xFF00CCFF),
+    onPrimary = Color(0xFF00161F),
+    primaryContainer = Color(0x5538B6D8),
+    onPrimaryContainer = Color(0xFFD6F6FF),
+    inversePrimary = Color(0xFF66E0FF),
+    secondary = Color(0xFF00B89A),
+    onSecondary = Color(0xFF002018),
+    secondaryContainer = Color(0x8C0A5A4C),
+    onSecondaryContainer = Color(0xFFC2FFF2),
+    tertiary = Color(0xFF66FFE7),
+    onTertiary = Color(0xFF00251F),
+    tertiaryContainer = Color(0x800B6A5A),
+    onTertiaryContainer = Color(0xFFC2FFF2),
+    background = Color(0xFF04121D),
+    onBackground = Color(0xFFEAF6FB),
+    surface = Color(0x9907121E),
+    onSurface = Color(0xFFEAF6FB),
+    surfaceVariant = Color(0x8020495E),
+    onSurfaceVariant = Color(0xFFA9C6D4),
+    surfaceTint = Color(0xFF00CCFF),
+    inverseSurface = Color(0xF0102C3C),
+    inverseOnSurface = Color(0xFFEAF6FB),
+    error = Color(0xFFFF7A8A),
+    onError = Color(0xFF3A0010),
+    errorContainer = Color(0x99B3263A),
+    onErrorContainer = Color(0xFFFFE1E3),
+    outline = Color(0xFF6B99AC),
+    outlineVariant = Color(0xFF2D5568),
+    scrim = Color(0xFF000000),
+    surfaceBright = Color(0xFF1C3C4E),
+    surfaceDim = Color(0xFF04121D),
+    // Полупрозрачные «стеклянные» поверхности: сквозь них видно ледяное свечение фона.
+    surfaceContainerLowest = Color(0xB3091B29),
+    surfaceContainerLow = Color(0xCC0B1E2D),
+    surfaceContainer = Color(0xEB0D2232),
+    surfaceContainerHigh = Color(0xF00F2434),
+    surfaceContainerHighest = Color(0xF5163143)
+)
 
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -96,7 +104,7 @@ private val AppShapes = Shapes(
 @Composable
 fun PhotoAlbumTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = CachyDarkColors,
+        colorScheme = FrostDarkColors,
         typography = AppTypography,
         shapes = AppShapes,
         content = content

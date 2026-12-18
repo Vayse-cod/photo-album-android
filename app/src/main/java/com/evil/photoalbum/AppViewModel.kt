@@ -14,6 +14,8 @@ import com.evil.photoalbum.data.MediaItem
 import com.evil.photoalbum.data.ObjectEntity
 import com.evil.photoalbum.data.ProcessedMediaEntity
 import com.evil.photoalbum.service.MediaWatchService
+import com.evil.photoalbum.update.UpdateCheckResult
+import com.evil.photoalbum.update.UpdateInfo
 import com.evil.photoalbum.util.FolderNames
 import com.evil.photoalbum.util.QueueViewMode
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +54,11 @@ data class AppUiState(
     val backgroundWatchEnabled: Boolean = true,
     val excludedFolders: List<String> = emptyList(),
     val thresholdSec: Long = 0L,
-    val queueViewMode: QueueViewMode = QueueViewMode.LIST
+    val queueViewMode: QueueViewMode = QueueViewMode.LIST,
+    val availableUpdate: UpdateInfo? = null,
+    val updateChecking: Boolean = false,
+    val updateDownloading: Boolean = false,
+    val updateProgress: Float? = null
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -72,6 +78,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val refreshMutex = Mutex()
     private var mediaChangeJob: Job? = null
+    private var autoUpdateChecked = false
 
     init {
         refresh()
@@ -197,6 +204,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (settings.onboardingDone && settings.backgroundWatchEnabled && Environment.isExternalStorageManager()) {
             MediaWatchService.start(app)
         }
+        maybeAutoCheckUpdates()
     }
 
     fun onMediaStoreChanged() {
@@ -272,6 +280,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 MediaWatchService.start(app)
             }
             refresh()
+            maybeAutoCheckUpdates()
             onDone()
         }
     }
@@ -413,6 +422,67 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 refresh()
                 postMessage(it.message ?: "Не удалось удалить альбом")
                 onDone(false)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Updates
+
+    private fun maybeAutoCheckUpdates() {
+        if (autoUpdateChecked || !settings.onboardingDone) return
+        autoUpdateChecked = true
+        checkForUpdates(manual = false)
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_ui.value.updateChecking || _ui.value.updateDownloading) return
+        viewModelScope.launch {
+            _ui.update { it.copy(updateChecking = true) }
+            val result = withContext(Dispatchers.IO) {
+                container.updateRepository.check(BuildConfig.VERSION_NAME)
+            }
+            _ui.update { it.copy(updateChecking = false) }
+            when (result) {
+                is UpdateCheckResult.Available -> _ui.update { it.copy(availableUpdate = result.info) }
+                UpdateCheckResult.UpToDate -> if (manual) {
+                    postMessage("Установлена последняя версия: ${BuildConfig.VERSION_NAME}")
+                }
+                is UpdateCheckResult.Failure -> if (manual) {
+                    postMessage("Не удалось проверить обновления: ${result.message}")
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (_ui.value.updateDownloading) return
+        _ui.update { it.copy(availableUpdate = null) }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val info = _ui.value.availableUpdate ?: return
+        if (_ui.value.updateDownloading || _ui.value.updateChecking) return
+        val updates = container.updateRepository
+        if (!updates.canInstallPackages()) {
+            postMessage("Разрешите установку обновлений для «ФотоАльбом» в настройках")
+            updates.openInstallPermissionSettings()
+            return
+        }
+        viewModelScope.launch {
+            _ui.update { it.copy(updateDownloading = true, updateProgress = 0f) }
+            val result = updates.downloadApk(info) { progress ->
+                _ui.update { state -> state.copy(updateProgress = progress) }
+            }
+            result.onSuccess { file ->
+                _ui.update { it.copy(updateDownloading = false, updateProgress = null) }
+                updates.installApk(file).onSuccess {
+                    _ui.update { it.copy(availableUpdate = null) }
+                }.onFailure { error ->
+                    postMessage("Не удалось запустить установку: ${error.message ?: "ошибка"}")
+                }
+            }.onFailure { error ->
+                _ui.update { it.copy(updateDownloading = false, updateProgress = null) }
+                postMessage("Не удалось скачать обновление: ${error.message ?: "ошибка сети"}")
             }
         }
     }

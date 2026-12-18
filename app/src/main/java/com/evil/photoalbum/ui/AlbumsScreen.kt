@@ -3,6 +3,7 @@
 package com.evil.photoalbum.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,6 +74,7 @@ import com.evil.photoalbum.AlbumUi
 import com.evil.photoalbum.AppUiState
 import com.evil.photoalbum.AppViewModel
 import com.evil.photoalbum.data.ObjectEntity
+import com.evil.photoalbum.ui.theme.GlassStroke
 import com.evil.photoalbum.util.FolderNames
 
 private const val FILTER_ALL = "*"
@@ -99,7 +102,7 @@ fun AlbumsScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = Color.Transparent,
                     titleContentColor = MaterialTheme.colorScheme.onBackground
                 )
             )
@@ -151,7 +154,7 @@ private fun AlbumCard(album: AlbumUi, onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     ElevatedCard(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().border(1.dp, GlassStroke, shape),
         shape = shape,
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
     ) {
@@ -363,7 +366,7 @@ fun AlbumDetailScreen(
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = Color.Transparent,
                 titleContentColor = MaterialTheme.colorScheme.onBackground
             )
         )

@@ -1,6 +1,7 @@
 package com.evil.photoalbum.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +63,8 @@ import com.evil.photoalbum.AlbumUi
 import com.evil.photoalbum.AppViewModel
 import com.evil.photoalbum.data.AlbumEntity
 import com.evil.photoalbum.data.MediaItem
+import com.evil.photoalbum.ui.theme.GlassSheet
+import com.evil.photoalbum.ui.theme.GlassStroke
 import com.evil.photoalbum.util.FolderNames
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,7 +91,8 @@ fun AlbumPickerSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!transferring) onDismiss() },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = GlassSheet,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = { BottomSheetDefaults.DragHandle() }
     ) {
         Column(
@@ -184,7 +188,8 @@ private fun AlbumListStage(
                 Surface(
                     onClick = { onSelect(album) },
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    border = BorderStroke(1.dp, GlassStroke)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -381,7 +386,8 @@ private fun ObjectStage(
         val previewPath = "Pictures/ФотоАльбомы/" + FolderNames.folderName(albumUi.album.name, effectiveObject)
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, GlassStroke)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),

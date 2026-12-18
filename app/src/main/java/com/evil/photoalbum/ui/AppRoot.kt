@@ -61,6 +61,18 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import com.evil.photoalbum.BuildConfig
+import com.evil.photoalbum.ui.theme.GlassBar
+import com.evil.photoalbum.ui.theme.GlassStroke
 import com.evil.photoalbum.AppUiState
 import com.evil.photoalbum.AppViewModel
 import com.evil.photoalbum.ui.theme.CachyCyan
@@ -80,11 +92,10 @@ fun AppRoot(viewModel: AppViewModel) {
 
     when {
         !state.loaded -> {
-            Box(
-                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
+            GlassBackground {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
             }
         }
         !state.onboardingDone || !state.hasAllFilesAccess -> {
@@ -93,6 +104,10 @@ fun AppRoot(viewModel: AppViewModel) {
         else -> {
             MainScaffold(state = state, viewModel = viewModel, snackbarHostState = snackbarHostState)
         }
+    }
+
+    if (state.availableUpdate != null) {
+        UpdateDialog(state = state, viewModel = viewModel)
     }
 }
 
@@ -107,33 +122,31 @@ private fun OnboardingScreen(
     ) { viewModel.refresh() }
     val firstRun = !state.onboardingDone
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color(0xFF0A2B30),
-                        0.30f to Color(0xFF07191C),
-                        0.60f to MaterialTheme.colorScheme.background
-                    )
-                )
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+    GlassBackground {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            snackbarHost = { SnackbarHost(snackbarHostState) }
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 22.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
             Spacer(Modifier.height(18.dp))
             Box(
                 modifier = Modifier
                     .size(96.dp)
                     .background(
-                        brush = Brush.linearGradient(listOf(CachyTeal, CachyCyan)),
+                        brush = Brush.linearGradient(
+                            listOf(CachyTeal.copy(alpha = 0.88f), CachyCyan.copy(alpha = 0.92f))
+                        ),
                         shape = RoundedCornerShape(28.dp)
-                    ),
+                    )
+                    .border(1.5.dp, GlassStroke, RoundedCornerShape(28.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -230,6 +243,7 @@ private fun OnboardingScreen(
                 )
             }
             Spacer(Modifier.height(24.dp))
+            }
         }
     }
 }
@@ -245,7 +259,7 @@ private fun PermissionCard(
     onRequest: () -> Unit
 ) {
     ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().border(1.dp, GlassStroke, RoundedCornerShape(20.dp)),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
     ) {
@@ -330,31 +344,53 @@ private fun MainScaffold(
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                    tabs.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentRoute == tab.route,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
+    GlassBackground {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                if (showBottomBar) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 14.dp)
+                            .padding(top = 4.dp, bottom = 8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = GlassBar,
+                            border = BorderStroke(1.dp, GlassStroke),
+                            tonalElevation = 0.dp,
+                            shadowElevation = 10.dp
+                        ) {
+                            NavigationBar(
+                                containerColor = Color.Transparent,
+                                tonalElevation = 0.dp,
+                                windowInsets = WindowInsets(0, 0, 0, 0)
+                            ) {
+                                tabs.forEach { tab ->
+                                    NavigationBarItem(
+                                        selected = currentRoute == tab.route,
+                                        onClick = {
+                                            navController.navigate(tab.route) {
+                                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        },
+                                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                        label = { Text(tab.label, maxLines = 1) }
+                                    )
                                 }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label, maxLines = 1) }
-                        )
+                            }
+                        }
                     }
                 }
             }
-        }
-    ) { innerPadding ->
+        ) { innerPadding ->
         NavHost(
             navController = navController,
             startDestination = "queue",
@@ -386,5 +422,77 @@ private fun MainScaffold(
                 )
             }
         }
+        }
     }
+}
+
+@Composable
+private fun UpdateDialog(state: AppUiState, viewModel: AppViewModel) {
+    val update = state.availableUpdate ?: return
+    val context = LocalContext.current
+    val canInstall = context.packageManager.canRequestPackageInstalls()
+    AlertDialog(
+        onDismissRequest = { if (!state.updateDownloading) viewModel.dismissUpdateDialog() },
+        title = { Text("Доступно обновление ${update.versionName}") },
+        text = {
+            Column {
+                Text(
+                    "Установлена версия ${BuildConfig.VERSION_NAME}. Новый APK: ${com.evil.photoalbum.util.formatSize(update.apkSize)}.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (update.notes.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Что нового:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 180.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            update.notes.trim(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (state.updateDownloading) {
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(
+                        progress = { state.updateProgress ?: 0f },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Скачивание… ${(((state.updateProgress ?: 0f) * 100f).toInt()).coerceIn(0, 100)}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { viewModel.downloadAndInstallUpdate() },
+                enabled = !state.updateDownloading && !state.updateChecking,
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    when {
+                        state.updateDownloading -> "Скачиваю…"
+                        canInstall -> "Скачать и установить"
+                        else -> "Разрешить установку"
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = { viewModel.dismissUpdateDialog() },
+                enabled = !state.updateDownloading
+            ) { Text("Позже") }
+        }
+    )
 }

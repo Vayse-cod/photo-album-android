@@ -2,6 +2,7 @@
 
 package com.evil.photoalbum.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -78,6 +79,7 @@ import coil.compose.AsyncImage
 import com.evil.photoalbum.AppUiState
 import com.evil.photoalbum.AppViewModel
 import com.evil.photoalbum.data.MediaItem
+import com.evil.photoalbum.ui.theme.GlassStroke
 import com.evil.photoalbum.util.QueueViewMode
 import com.evil.photoalbum.util.formatDate
 import com.evil.photoalbum.util.formatShortDate
@@ -231,7 +233,7 @@ fun QueueScreen(state: AppUiState, viewModel: AppViewModel) {
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = Color.Transparent,
                     titleContentColor = MaterialTheme.colorScheme.onBackground
                 )
             )
@@ -356,6 +358,7 @@ fun QueueScreen(state: AppUiState, viewModel: AppViewModel) {
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(1.dp, GlassStroke),
                 tonalElevation = 2.dp,
                 shadowElevation = 8.dp
             ) {
@@ -448,6 +451,7 @@ private fun QueueCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
+            .border(1.dp, GlassStroke, shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = shape,
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
@@ -500,7 +504,11 @@ private fun QueueCard(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer) {
+                    Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.dp, GlassStroke)
+                        ) {
                         Text(
                             item.source,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -586,6 +594,7 @@ private fun QueueGridCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
+            .border(1.dp, GlassStroke, shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = shape,
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
@@ -606,7 +615,8 @@ private fun QueueGridCard(
                 Surface(
                     modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
                     shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, GlassStroke)
                 ) {
                     Text(
                         item.source,
@@ -725,6 +735,7 @@ private fun QueueTableRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
+            .border(1.dp, GlassStroke, shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = shape,
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
