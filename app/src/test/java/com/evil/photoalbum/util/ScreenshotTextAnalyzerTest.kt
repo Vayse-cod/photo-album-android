@@ -145,6 +145,92 @@ class ScreenshotTextAnalyzerTest {
         assertEquals(MediaKind.MOVIE, suggestion.kind)
         assertFalse(suggestion.title.contains("«"))
         assertFalse(suggestion.title.contains("»"))
-        assertEquals("Дюна: Часть вторая Официальный трейлер", suggestion.title)
+        assertEquals("Дюна: Часть вторая", suggestion.title)
+    }
+
+    @Test
+    fun quotedTitleFromCommentsIsReadWithoutMediaKeywords() {
+        val lines = listOf(
+            OcrLine("Том Хэнкс великий актер", 28, 92f),
+            OcrLine("«Вторая жизнь Уве» другой взгляд на произведение", 27, 91f),
+            OcrLine("2 дня назад", 24, 90f),
+            OcrLine("Всё же \"Вторая жизнь Уве\" вышел значительно лучше", 27, 90f),
+            OcrLine("Нравится", 22, 90f),
+            OcrLine("Ответить", 22, 90f)
+        )
+        val suggestion = ScreenshotTextAnalyzer.analyze(lines)
+        assertNotNull(suggestion)
+        suggestion!!
+        assertEquals(MediaKind.MOVIE, suggestion.kind)
+        assertEquals("Вторая жизнь Уве", suggestion.title)
+        assertEquals("Фильмы", suggestion.objectName)
+        assertEquals("Посмотреть — Фильмы", suggestion.targetLabel)
+    }
+
+    @Test
+    fun quotedSeriesTitleFromCommentsIsClassifiedAsSeries() {
+        val lines = listOf(
+            OcrLine("Лучшие шоу этого года", 54, 93f),
+            OcrLine("Обожаю этот сериал, пересматриваю", 26, 91f),
+            OcrLine("«Слово пацана. Кровь на асфальте» — топ", 26, 90f),
+            OcrLine("Нравится", 22, 90f)
+        )
+        val suggestion = ScreenshotTextAnalyzer.analyze(lines)
+        assertNotNull(suggestion)
+        suggestion!!
+        assertEquals(MediaKind.SERIES, suggestion.kind)
+        assertEquals("Слово пацана. Кровь на асфальте", suggestion.title)
+        assertEquals("Сериалы", suggestion.objectName)
+    }
+
+    @Test
+    fun titleAfterKeywordInSmallCommentIsRecognized() {
+        val lines = listOf(
+            OcrLine("Подборка на вечер", 56, 93f),
+            OcrLine("Советую фильм Дюна", 26, 91f),
+            OcrLine("12 тыс. просмотров", 24, 90f)
+        )
+        val suggestion = ScreenshotTextAnalyzer.analyze(lines)
+        assertNotNull(suggestion)
+        suggestion!!
+        assertEquals(MediaKind.MOVIE, suggestion.kind)
+        assertEquals("Дюна", suggestion.title)
+    }
+
+    @Test
+    fun titleBeforeKindInCommentIsRecognized() {
+        val lines = listOf(
+            OcrLine("Что посмотреть вечером", 56, 93f),
+            OcrLine("Вторая жизнь Уве — отличный фильм", 26, 91f),
+            OcrLine("Нравится", 22, 90f)
+        )
+        val suggestion = ScreenshotTextAnalyzer.analyze(lines)
+        assertNotNull(suggestion)
+        suggestion!!
+        assertEquals(MediaKind.MOVIE, suggestion.kind)
+        assertEquals("Вторая жизнь Уве", suggestion.title)
+    }
+
+    @Test
+    fun quotedPhraseWithoutAnyMediaContextGetsNoSuggestion() {
+        val lines = listOf(
+            OcrLine("«Вторая жизнь Уве»", 30, 92f),
+            OcrLine("Привет, как дела", 30, 92f)
+        )
+        assertNull(ScreenshotTextAnalyzer.analyze(lines))
+    }
+
+    @Test
+    fun quotedDescriptionTailIsNotTreatedAsTitle() {
+        val lines = listOf(
+            OcrLine("Друзья", 64, 94f),
+            OcrLine("Сериал, 10 сезонов", 30, 88f),
+            OcrLine("«Смотреть онлайн»", 28, 90f)
+        )
+        val suggestion = ScreenshotTextAnalyzer.analyze(lines)
+        assertNotNull(suggestion)
+        suggestion!!
+        assertEquals(MediaKind.SERIES, suggestion.kind)
+        assertEquals("Друзья", suggestion.title)
     }
 }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PhotoAlbum
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.BottomSheetDefaults
@@ -68,15 +69,17 @@ import com.evil.photoalbum.data.MediaItem
 import com.evil.photoalbum.ui.theme.GlassSheet
 import com.evil.photoalbum.ui.theme.GlassStroke
 import com.evil.photoalbum.util.FolderNames
-import com.evil.photoalbum.util.MediaKind
+import com.evil.photoalbum.util.MoveSuggestion
 import com.evil.photoalbum.util.ScreenSuggestion
+import com.evil.photoalbum.util.SimilarSuggestion
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumPickerSheet(
     items: List<MediaItem>,
     albums: List<AlbumUi>,
-    suggestion: ScreenSuggestion? = null,
+    suggestion: MoveSuggestion? = null,
     viewModel: AppViewModel,
     onDismiss: () -> Unit
 ) {
@@ -294,15 +297,15 @@ private fun AlbumListStage(
 private fun ObjectStage(
     items: List<MediaItem>,
     albumUi: AlbumUi,
-    suggestion: ScreenSuggestion?,
+    suggestion: MoveSuggestion?,
     transferring: Boolean,
     onBack: () -> Unit,
     onTransfer: (String?) -> Unit
 ) {
     val albumId = albumUi.album.id
     val suggestedForAlbum = suggestion?.takeIf { it.albumName.equals(albumUi.album.name, ignoreCase = true) }
-    val suggestedObjectName = suggestedForAlbum?.let { s ->
-        albumUi.objects.firstOrNull { it.name.equals(s.objectName, ignoreCase = true) }?.name
+    val suggestedObjectName = suggestedForAlbum?.objectName?.let { objName ->
+        albumUi.objects.firstOrNull { it.name.equals(objName, ignoreCase = true) }?.name
     }
     var customMode by remember(albumId) { mutableStateOf(false) }
     var selectedObject by remember(albumId) { mutableStateOf<String?>(suggestedObjectName) }
@@ -345,12 +348,28 @@ private fun ObjectStage(
                 color = MaterialTheme.colorScheme.primaryContainer,
                 border = BorderStroke(1.dp, GlassStroke)
             ) {
+                val bannerIcon = when (suggestedForAlbum) {
+                    is ScreenSuggestion ->
+                        if (suggestedForAlbum.kind == com.evil.photoalbum.util.MediaKind.MOVIE) Icons.Rounded.Movie else Icons.Rounded.Tv
+                    is SimilarSuggestion -> Icons.Rounded.PhotoAlbum
+                }
+                val bannerTitle = when (suggestedForAlbum) {
+                    is ScreenSuggestion -> "Распознано: ${suggestedForAlbum.kind.label} · «${suggestedForAlbum.title}»"
+                    is SimilarSuggestion -> "Похоже на «${suggestedForAlbum.targetLabel}»"
+                }
+                val bannerSubtitle = when (suggestedForAlbum) {
+                    is ScreenSuggestion -> "Предлагаем: ${suggestedForAlbum.albumName} → ${suggestedForAlbum.objectName}"
+                    is SimilarSuggestion ->
+                        "Совпадение ${(suggestedForAlbum.similarity * 100f).roundToInt()}% · " +
+                            "предлагаем: ${suggestedForAlbum.albumName}" +
+                            (suggestedForAlbum.objectName?.let { " → $it" } ?: "")
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = if (suggestedForAlbum.kind == MediaKind.MOVIE) Icons.Rounded.Movie else Icons.Rounded.Tv,
+                        imageVector = bannerIcon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(18.dp)
@@ -358,7 +377,7 @@ private fun ObjectStage(
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "Распознано: ${suggestedForAlbum.kind.label} · «${suggestedForAlbum.title}»",
+                            bannerTitle,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -366,7 +385,7 @@ private fun ObjectStage(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "Предлагаем: ${suggestedForAlbum.albumName} → ${suggestedForAlbum.objectName}",
+                            bannerSubtitle,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )

@@ -6,10 +6,12 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.evil.photoalbum.data.AppDatabase
+import com.evil.photoalbum.data.EmbeddingStore
 import com.evil.photoalbum.data.MediaRepository
 import com.evil.photoalbum.data.RecognitionCache
 import com.evil.photoalbum.data.SettingsStore
 import com.evil.photoalbum.notify.Notifications
+import com.evil.photoalbum.recognition.ImageEmbedder
 import com.evil.photoalbum.recognition.TesseractOcr
 import com.evil.photoalbum.service.WatchWorker
 import com.evil.photoalbum.update.UpdateRepository
@@ -22,6 +24,8 @@ class AppContainer(context: Context) {
     val updateRepository: UpdateRepository = UpdateRepository(context)
     val recognitionCache: RecognitionCache = RecognitionCache(context)
     val screenshotOcr: TesseractOcr = TesseractOcr(context)
+    val imageEmbedder: ImageEmbedder = ImageEmbedder(context)
+    val embeddingStore: EmbeddingStore = EmbeddingStore(context)
 }
 
 class PhotoAlbumApp : Application() {

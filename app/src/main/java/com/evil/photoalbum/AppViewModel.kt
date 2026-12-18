@@ -17,9 +17,12 @@ import com.evil.photoalbum.service.MediaWatchService
 import com.evil.photoalbum.update.UpdateCheckResult
 import com.evil.photoalbum.update.UpdateInfo
 import com.evil.photoalbum.util.FolderNames
+import com.evil.photoalbum.util.MoveSuggestion
 import com.evil.photoalbum.util.QueueViewMode
+import com.evil.photoalbum.util.ReferenceEmbedding
 import com.evil.photoalbum.util.ScreenSuggestion
 import com.evil.photoalbum.util.ScreenshotTextAnalyzer
+import com.evil.photoalbum.util.SimilarityAnalyzer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,7 +66,7 @@ data class AppUiState(
     val updateDownloading: Boolean = false,
     val updateProgress: Float? = null,
     val smartRecognitionEnabled: Boolean = true,
-    val suggestions: Map<Long, ScreenSuggestion> = emptyMap()
+    val suggestions: Map<Long, MoveSuggestion> = emptyMap()
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -84,9 +87,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val refreshMutex = Mutex()
     private var mediaChangeJob: Job? = null
     private var autoUpdateChecked = false
-    private val ocrPending = ArrayDeque<MediaItem>()
-    private val ocrQueuedIds = mutableSetOf<Long>()
-    private var ocrWorkerJob: Job? = null
+
+    private data class SmartRequest(
+        val queue: List<MediaItem>,
+        val albumPhotos: List<MediaItem>,
+        val albums: List<AlbumUi>
+    )
+    private var smartRequest: SmartRequest? = null
+    private var smartWorkerJob: Job? = null
+    private val embedFailedIds = mutableSetOf<Long>()
 
     init {
         refresh()
@@ -163,21 +172,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val albumUis = buildAlbumUis(albums, objects, albumPhotos)
 
         val cachedSuggestions = HashMap<Long, ScreenSuggestion>()
-        val uncachedScreenshots = ArrayList<MediaItem>()
         if (smartEnabled) {
             for (item in queue) {
                 if (item.source == "Скриншот") {
                     val cached = container.recognitionCache.get(item)
                     if (cached.analyzed) {
                         cached.suggestion?.let { cachedSuggestions[item.id] = it }
-                    } else {
-                        uncachedScreenshots.add(item)
                     }
                 }
             }
         }
         val queueIds = queue.map { it.id }.toSet()
-        val mergedSuggestions = _ui.value.suggestions.filterKeys { it in queueIds } + cachedSuggestions
+        val mergedSuggestions: Map<Long, MoveSuggestion> = if (!smartEnabled) {
+            emptyMap()
+        } else {
+            _ui.value.suggestions.filterKeys { it in queueIds } + cachedSuggestions
+        }
 
         _ui.update { state ->
             state.copy(
@@ -197,8 +207,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 suggestions = mergedSuggestions
             )
         }
-        if (smartEnabled && uncachedScreenshots.isNotEmpty()) {
-            enqueueOcr(uncachedScreenshots)
+        if (smartEnabled) {
+            scheduleSmart(queue, albumPhotos, albumUis)
         }
     }
 
@@ -462,65 +472,139 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---------------------------------------------------------------- Recognition (OCR)
+    // ---------------------------------------------------------------- Smart recognition (OCR + визуальная схожесть)
 
-    private fun enqueueOcr(items: List<MediaItem>) {
+    private fun scheduleSmart(queue: List<MediaItem>, albumPhotos: List<MediaItem>, albums: List<AlbumUi>) {
         if (!_ui.value.smartRecognitionEnabled) return
-        var added = false
-        for (item in items) {
-            if (ocrQueuedIds.add(item.id)) {
-                ocrPending.addLast(item)
-                added = true
-            }
-        }
-        if (added && ocrWorkerJob?.isActive != true) {
-            ocrWorkerJob = viewModelScope.launch { runOcrWorker() }
+        if (queue.isEmpty()) return
+        smartRequest = SmartRequest(queue, albumPhotos, albums)
+        if (smartWorkerJob?.isActive != true) {
+            smartWorkerJob = viewModelScope.launch { runSmartWorker() }
         }
     }
 
-    private suspend fun runOcrWorker() {
+    private suspend fun runSmartWorker() {
         while (true) {
-            val item = ocrPending.removeFirstOrNull() ?: break
+            val request = smartRequest ?: break
+            smartRequest = null
             try {
-                if (!settings.smartRecognizeEnabled) {
-                    ocrPending.clear()
-                    ocrQueuedIds.clear()
-                    break
-                }
-                val lines = container.screenshotOcr.recognize(item.uri)
-                val suggestion = ScreenshotTextAnalyzer.analyze(lines)
-                container.recognitionCache.put(item, suggestion)
-                if (suggestion != null) {
-                    _ui.update { state ->
-                        if (state.queue.any { it.id == item.id }) {
-                            state.copy(suggestions = state.suggestions + (item.id to suggestion))
-                        } else {
-                            state
-                        }
-                    }
-                }
+                processSmartRequest(request)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "OCR не удался для ${item.displayName}: ${e.message}")
-            } finally {
-                ocrQueuedIds.remove(item.id)
+                Log.w(TAG, "Умное распознавание не удалось: ${e.javaClass.simpleName}: ${e.message}")
             }
         }
-        ocrWorkerJob = null
+        smartWorkerJob = null
     }
 
-    private fun cancelOcr() {
-        ocrPending.clear()
-        ocrQueuedIds.clear()
-        ocrWorkerJob?.cancel()
-        ocrWorkerJob = null
+    private fun cancelSmart() {
+        smartRequest = null
+        smartWorkerJob?.cancel()
+        smartWorkerJob = null
+    }
+
+    private suspend fun processSmartRequest(request: SmartRequest) {
+        if (!settings.smartRecognizeEnabled) return
+
+        // 1. Фото из альбомов/объектов → эмбеддинги-образцы.
+        val targetByPath = HashMap<String, Pair<String, String?>>()
+        for (au in request.albums) {
+            targetByPath[FolderNames.folderRelativePath(au.album.name, null).lowercase()] = au.album.name to null
+            for (obj in au.objects) {
+                targetByPath[FolderNames.folderRelativePath(au.album.name, obj.name).lowercase()] =
+                    au.album.name to obj.name
+            }
+        }
+        val refs = ArrayList<ReferenceEmbedding>()
+        for (photo in request.albumPhotos) {
+            if (smartRequest != null) return
+            val path = FolderNames.normalizeRelativePath(photo.relativePath).lowercase()
+            val target = targetByPath[path] ?: continue
+            val vector = loadOrComputeEmbedding(photo) ?: continue
+            refs.add(ReferenceEmbedding(photo.id, target.first, target.second, vector))
+        }
+        Log.i(TAG, "Smart recognition: refs=${refs.size}, queue=${request.queue.size}")
+
+        // 2. Каждое фото очереди: OCR (для скриншотов) + схожесть с альбомами.
+        for (item in request.queue) {
+            if (smartRequest != null) return
+            if (!settings.smartRecognizeEnabled) return
+            if (_ui.value.queue.none { it.id == item.id }) continue
+            var chosen: MoveSuggestion? = null
+            if (item.source == "Скриншот") {
+                val cached = container.recognitionCache.get(item)
+                val ocrSuggestion: ScreenSuggestion? = if (cached.analyzed) {
+                    cached.suggestion
+                } else {
+                    try {
+                        val lines = container.screenshotOcr.recognize(item.uri)
+                        val suggestion = ScreenshotTextAnalyzer.analyze(lines)
+                        container.recognitionCache.put(item, suggestion)
+                        suggestion
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "OCR не удался для ${item.displayName}: ${e.message}")
+                        null
+                    }
+                }
+                chosen = ocrSuggestion
+            }
+            if (chosen == null && refs.isNotEmpty()) {
+                val vector = loadOrComputeEmbedding(item)
+                if (vector != null) {
+                    val ranked = SimilarityAnalyzer.rankedTargets(vector, refs, excludeMediaId = item.id)
+                    if (ranked.isNotEmpty()) {
+                        Log.i(
+                            TAG,
+                            "Similarity ${item.displayName}: " + ranked.take(5).joinToString { s ->
+                                val label = s.objectName?.let { "${s.albumName}—$it" } ?: s.albumName
+                                "${label}=${String.format(java.util.Locale.US, "%.3f", s.score)}/${s.referenceCount}"
+                            }
+                        )
+                    }
+                    val similar = SimilarityAnalyzer.bestMatch(vector, refs, excludeMediaId = item.id)
+                    if (similar != null) chosen = similar
+                }
+            }
+            _ui.update { state ->
+                if (state.queue.none { it.id == item.id }) {
+                    state
+                } else {
+                    state.copy(
+                        suggestions = if (chosen != null) {
+                            state.suggestions + (item.id to chosen)
+                        } else {
+                            state.suggestions - item.id
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun loadOrComputeEmbedding(item: MediaItem): FloatArray? {
+        val cached = withContext(Dispatchers.IO) { container.embeddingStore.get(item.id) }
+        if (cached != null && cached.size == item.size && cached.dateAddedMs == item.dateAddedMs) {
+            return cached.vector
+        }
+        if (item.id in embedFailedIds) return null
+        val vector = container.imageEmbedder.embed(item.uri)
+        if (vector == null) {
+            embedFailedIds.add(item.id)
+            return null
+        }
+        withContext(Dispatchers.IO) {
+            container.embeddingStore.put(item.id, item.size, item.dateAddedMs, vector)
+        }
+        return vector
     }
 
     fun setSmartRecognitionEnabled(enabled: Boolean) {
         settings.smartRecognizeEnabled = enabled
         if (!enabled) {
-            cancelOcr()
+            cancelSmart()
             _ui.update { it.copy(smartRecognitionEnabled = false, suggestions = emptyMap()) }
         } else {
             _ui.update { it.copy(smartRecognitionEnabled = true) }
@@ -528,10 +612,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
-    fun applySuggestion(item: MediaItem, suggestion: ScreenSuggestion?) {
+    fun applySuggestion(item: MediaItem, suggestion: MoveSuggestion?) {
         if (suggestion == null) return
         viewModelScope.launch {
-            val albumId = withContext(Dispatchers.IO) { repository.ensureMediaAlbum() }
+            val albumId = withContext(Dispatchers.IO) {
+                when (suggestion) {
+                    is ScreenSuggestion -> repository.ensureMediaAlbum()
+                    else -> repository.getAlbums()
+                        .firstOrNull { it.name.equals(suggestion.albumName, ignoreCase = true) }?.id
+                }
+            }
+            if (albumId == null) {
+                postMessage("Альбом «${suggestion.albumName}» не найден")
+                return@launch
+            }
             moveToAlbum(listOf(item), albumId, suggestion.objectName) { }
         }
     }

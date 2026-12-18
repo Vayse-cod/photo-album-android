@@ -13,11 +13,11 @@ android {
         applicationId = "com.evil.photoalbum"
         minSdk = 30
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
 
         ndk {
-            // Tesseract: физические устройства (arm64) и эмулятор (x86_64)
+            // Tesseract + LiteRT: физические устройства (arm64) и эмулятор (x86_64)
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
     }
@@ -68,6 +68,8 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    // Офлайн-эмбеддинги изображений (MobileNetV3-Large, модель в assets/embedder)
+    implementation("com.google.ai.edge.litert:litert:1.4.1")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 

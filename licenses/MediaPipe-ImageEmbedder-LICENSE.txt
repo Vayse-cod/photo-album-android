@@ -1,0 +1,7 @@
+MediaPipe Image Embedder model: mobilenet_v3_large.tflite
+Source: https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_large/float32/1/mobilenet_v3_large.tflite
+Model metadata: "Apache License. Version 2.0 http://www.apache.org/licenses/LICENSE-2.0." (MobileNetV3 image classifier / feature vector, 1280-d embeddings).
+Input: 224x224 RGB float values in [0.0, 1.0]; Output: 1280-dimensional feature vector.
+Runtime: LiteRT (com.google.ai.edge.litert:litert, Apache License 2.0, https://github.com/google-ai-edge/LiteRT).
+The model and runtime are licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License.
+You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0

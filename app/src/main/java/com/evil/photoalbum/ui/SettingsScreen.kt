@@ -151,9 +151,9 @@ fun SettingsScreen(state: AppUiState, viewModel: AppViewModel) {
                 SettingsCard(title = "Умное распознавание") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Распознавать фильмы и сериалы", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text("Распознавать фильмы, сериалы и похожие фото", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                             Text(
-                                "Офлайн-OCR ищет название на скриншотах и предлагает перенести в «Посмотреть → Фильмы/Сериалы»",
+                                "Офлайн: OCR читает названия на скриншотах (в заголовке и комментариях) и предлагает «Посмотреть → Фильмы/Сериалы»; визуальный поиск сравнивает новые фото с уже разложенными по альбомам и предлагает подходящий альбом. Всё работает на устройстве, без интернета.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

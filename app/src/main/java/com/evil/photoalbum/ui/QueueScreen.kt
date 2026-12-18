@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PhotoAlbum
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TableRows
 import androidx.compose.material.icons.rounded.Tv
@@ -84,11 +85,14 @@ import com.evil.photoalbum.AppViewModel
 import com.evil.photoalbum.data.MediaItem
 import com.evil.photoalbum.ui.theme.GlassStroke
 import com.evil.photoalbum.util.MediaKind
+import com.evil.photoalbum.util.MoveSuggestion
 import com.evil.photoalbum.util.QueueViewMode
 import com.evil.photoalbum.util.ScreenSuggestion
+import com.evil.photoalbum.util.SimilarSuggestion
 import com.evil.photoalbum.util.formatDate
 import com.evil.photoalbum.util.formatShortDate
 import com.evil.photoalbum.util.formatSize
+import kotlin.math.roundToInt
 
 private fun viewModeIcon(mode: QueueViewMode): ImageVector = when (mode) {
     QueueViewMode.LIST -> Icons.Rounded.ViewList
@@ -459,7 +463,7 @@ private fun QueueCard(
     item: MediaItem,
     selectionMode: Boolean,
     selected: Boolean,
-    suggestion: ScreenSuggestion?,
+    suggestion: MoveSuggestion?,
     onApplySuggestion: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -613,7 +617,7 @@ private fun QueueGridCard(
     item: MediaItem,
     selectionMode: Boolean,
     selected: Boolean,
-    suggestion: ScreenSuggestion?,
+    suggestion: MoveSuggestion?,
     onApplySuggestion: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -877,11 +881,25 @@ private fun QueueTableRow(
 
 @Composable
 private fun SuggestionPill(
-    suggestion: ScreenSuggestion,
+    suggestion: MoveSuggestion,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val icon = if (suggestion.kind == MediaKind.MOVIE) Icons.Rounded.Movie else Icons.Rounded.Tv
+    val icon: ImageVector
+    val line1: String
+    val line2: String
+    when (suggestion) {
+        is ScreenSuggestion -> {
+            icon = if (suggestion.kind == MediaKind.MOVIE) Icons.Rounded.Movie else Icons.Rounded.Tv
+            line1 = "${suggestion.kind.label} · «${suggestion.title}»"
+            line2 = "→ ${suggestion.targetLabel}"
+        }
+        is SimilarSuggestion -> {
+            icon = Icons.Rounded.PhotoAlbum
+            line1 = "Похоже на «${suggestion.targetLabel}»"
+            line2 = "→ Перенести · ${(suggestion.similarity * 100f).roundToInt()}%"
+        }
+    }
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
@@ -902,15 +920,15 @@ private fun SuggestionPill(
             Spacer(Modifier.width(5.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    "${suggestion.kind.label} · ${suggestion.title}",
+                    line1,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "→ ${suggestion.albumName} — ${suggestion.objectName}",
+                    line2,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     maxLines = 1,
