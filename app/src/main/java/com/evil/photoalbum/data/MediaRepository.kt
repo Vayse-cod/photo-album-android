@@ -10,11 +10,13 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import com.evil.photoalbum.util.FolderNames
+import com.evil.photoalbum.util.GalleryFolders
 import com.evil.photoalbum.util.ScreenshotTextAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 
 data class MoveOutcome(
     val successCount: Int,
@@ -460,6 +462,121 @@ class MediaRepository(
             }
             MoveOutcome(successCount = success, failures = failures, targetFolder = targetFolder)
         }
+
+    // ---------------------------------------------------------------- Gallery albums (existing folders)
+
+    private suspend fun updateProcessedAfterMove(
+        item: MediaItem,
+        moved: MediaItem,
+        processed: Map<Long, ProcessedMediaEntity>
+    ) {
+        val rec = processed[item.id] ?: return
+        val now = System.currentTimeMillis()
+        db.processedDao().upsert(
+            rec.copy(
+                mediaId = moved.id,
+                relativePath = FolderNames.normalizeRelativePath(moved.relativePath),
+                displayName = moved.displayName,
+                updatedAt = now
+            )
+        )
+        if (moved.id != item.id) db.processedDao().deleteById(item.id)
+    }
+
+    /** Переносит выбранные фото в существующую папку-альбом галереи (вне Pictures/ФотоАльбомы). */
+    suspend fun moveToGalleryFolder(items: List<MediaItem>, targetRelRaw: String): MoveOutcome =
+        withContext(Dispatchers.IO) {
+            if (items.isEmpty()) return@withContext MoveOutcome(0, emptyList())
+            val targetNorm = GalleryFolders.normalize(targetRelRaw)
+            if (!GalleryFolders.isGalleryPath(targetNorm)) {
+                return@withContext MoveOutcome(0, listOf("Недопустимая папка назначения"))
+            }
+            val targetFolder = GalleryFolders.folderName(targetNorm)
+            val processed = db.processedDao().getAll().associateBy { it.mediaId }
+            var success = 0
+            val failures = mutableListOf<String>()
+            for (item in items) {
+                try {
+                    if (FolderNames.normalizeRelativePath(item.relativePath).equals(targetNorm, ignoreCase = true)) {
+                        continue
+                    }
+                    val moved = moveSingle(item, targetNorm)
+                    updateProcessedAfterMove(item, moved, processed)
+                    success++
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Не удалось перенести ${item.displayName} в $targetNorm: ${t.message}")
+                    failures += "${item.displayName}: ${t.message ?: "ошибка"}"
+                }
+            }
+            MoveOutcome(successCount = success, failures = failures, targetFolder = targetFolder)
+        }
+
+    /**
+     * Переименовывает существующую папку-альбом галереи: переносит все её фото в папку с новым
+     * именем в том же родительском каталоге (через MediaStore), обновляет служебные отметки
+     * пропущенных фото и удаляет старую пустую папку.
+     */
+    suspend fun renameGalleryFolder(oldRelRaw: String, rawNewName: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                requireAccess()
+                val oldNorm = GalleryFolders.normalize(oldRelRaw)
+                if (!GalleryFolders.isGalleryPath(oldNorm)) {
+                    throw IllegalStateException("Этот альбом нельзя переименовать")
+                }
+                val newName = GalleryFolders.sanitizeFolderName(rawNewName)
+                if (newName.isEmpty()) throw IllegalStateException("Введите название альбома")
+                val newNorm = GalleryFolders.renamedPath(oldNorm, newName)
+                if (newNorm == oldNorm) return@runCatching
+                val all = queryAll()
+                if (!newNorm.equals(oldNorm, ignoreCase = true)) {
+                    val conflict = all.any {
+                        val p = FolderNames.normalizeRelativePath(it.relativePath)
+                        !p.equals(oldNorm, ignoreCase = true) && p.equals(newNorm, ignoreCase = true)
+                    }
+                    if (conflict) throw IllegalStateException("Альбом «$newName» уже существует")
+                    val newDir = File(Environment.getExternalStorageDirectory(), newNorm)
+                    if (newDir.exists()) throw IllegalStateException("Папка «$newName» уже существует")
+                }
+                val items = all.filter {
+                    FolderNames.normalizeRelativePath(it.relativePath).equals(oldNorm, ignoreCase = true)
+                }
+                if (items.isEmpty()) throw IllegalStateException("В альбоме нет фото")
+                val processed = db.processedDao().getAll().associateBy { it.mediaId }
+                val failures = mutableListOf<String>()
+                for (item in items) {
+                    try {
+                        val moved = moveSingle(item, newNorm)
+                        updateProcessedAfterMove(item, moved, processed)
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "Не удалось перенести ${item.displayName} при переименовании: ${t.message}")
+                        failures += "${item.displayName}: ${t.message ?: "ошибка"}"
+                    }
+                }
+                if (failures.isNotEmpty()) {
+                    throw IllegalStateException("Не удалось перенести фото: ${failures.size}")
+                }
+                runCatching { File(Environment.getExternalStorageDirectory(), oldNorm).delete() }
+                Unit
+            }
+        }
+
+    /** Удаляет альбом галереи: все фото из папки удаляются с устройства, пустая папка — по возможности. */
+    suspend fun deleteGalleryAlbum(relativePathRaw: String): BatchOutcome = withContext(Dispatchers.IO) {
+        requireAccess()
+        val norm = GalleryFolders.normalize(relativePathRaw)
+        if (!GalleryFolders.isGalleryPath(norm)) {
+            throw IllegalStateException("Этот альбом нельзя удалить")
+        }
+        val items = queryAll().filter {
+            FolderNames.normalizeRelativePath(it.relativePath).equals(norm, ignoreCase = true)
+        }
+        val outcome = if (items.isEmpty()) BatchOutcome(0, emptyList()) else deleteImages(items)
+        if (outcome.failures.isEmpty()) {
+            runCatching { File(Environment.getExternalStorageDirectory(), norm).delete() }
+        }
+        outcome
+    }
 
     /**
      * Возвращает альбом «Посмотреть», создавая его при необходимости,

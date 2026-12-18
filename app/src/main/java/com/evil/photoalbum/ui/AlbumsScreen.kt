@@ -73,6 +73,7 @@ import coil.compose.AsyncImage
 import com.evil.photoalbum.AlbumUi
 import com.evil.photoalbum.AppUiState
 import com.evil.photoalbum.AppViewModel
+import com.evil.photoalbum.data.GalleryAlbum
 import com.evil.photoalbum.data.ObjectEntity
 import com.evil.photoalbum.ui.theme.GlassStroke
 import com.evil.photoalbum.util.FolderNames
@@ -84,7 +85,8 @@ private const val FILTER_UNASSIGNED = ""
 fun AlbumsScreen(
     state: AppUiState,
     viewModel: AppViewModel,
-    onOpenAlbum: (Long) -> Unit
+    onOpenAlbum: (Long) -> Unit,
+    onOpenGalleryAlbum: (String) -> Unit
 ) {
     var showCreate by remember { mutableStateOf(false) }
 
@@ -95,7 +97,13 @@ fun AlbumsScreen(
                     Column {
                         Text("Альбомы", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (state.albums.isEmpty()) "Пока пусто" else "Альбомов: ${state.albums.size} · ${photosLabel(state.albumPhotos.size)}",
+                            when {
+                                state.albums.isEmpty() && state.galleryAlbums.isEmpty() -> "Пока пусто"
+                                state.galleryAlbums.isEmpty() ->
+                                    "Альбомов: ${state.albums.size} · ${photosLabel(state.albumPhotos.size)}"
+                                else ->
+                                    "Мои: ${state.albums.size} · Галерея: ${state.galleryAlbums.size} · ${photosLabel(state.albumPhotos.size)}"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -106,7 +114,7 @@ fun AlbumsScreen(
                     titleContentColor = MaterialTheme.colorScheme.onBackground
                 )
             )
-            if (state.albums.isEmpty()) {
+            if (state.albums.isEmpty() && state.galleryAlbums.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     EmptyState(
                         icon = Icons.Rounded.FolderOpen,
@@ -122,6 +130,25 @@ fun AlbumsScreen(
                 ) {
                     listItems(state.albums, key = { it.album.id }) { album ->
                         AlbumCard(album = album, onClick = { onOpenAlbum(album.album.id) })
+                    }
+                    if (state.galleryAlbums.isNotEmpty()) {
+                        item(key = "gallery-header") {
+                            Column(Modifier.padding(top = if (state.albums.isNotEmpty()) 8.dp else 0.dp)) {
+                                Text(
+                                    "Альбомы галереи",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "Существующие папки с фото на устройстве — откройте, чтобы переименовать, удалить фото или перенести их в альбомы приложения",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        listItems(state.galleryAlbums, key = { "gallery-${it.relativePath}" }) { album ->
+                            GalleryAlbumCard(album = album, onClick = { onOpenGalleryAlbum(album.relativePath) })
+                        }
                     }
                 }
             }
@@ -223,6 +250,80 @@ private fun AlbumCard(album: AlbumUi, onClick: () -> Unit) {
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
+            }
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun GalleryAlbumCard(album: GalleryAlbum, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    ElevatedCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().border(1.dp, GlassStroke, shape),
+        shape = shape,
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+    ) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(78.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                if (album.coverUri != null) {
+                    AsyncImage(
+                        model = album.coverUri,
+                        contentDescription = album.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        Icons.Rounded.PhotoLibrary,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        album.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    CountBadge(text = album.photoCount.toString())
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    photosLabel(album.photoCount) + " · альбом галереи",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    album.relativePath,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
             }
             Spacer(Modifier.width(4.dp))
             Icon(

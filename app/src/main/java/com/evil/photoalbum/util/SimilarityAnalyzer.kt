@@ -1,5 +1,6 @@
 package com.evil.photoalbum.util
 
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** Фото, уже лежащее в альбоме/объекте, вместе с его визуальным эмбеддингом. */
@@ -31,8 +32,18 @@ data class SimilarSuggestion(
  *  - отрыв от второй по близости цели не меньше [minMargin] (иначе непонятно, какой альбом выбрать).
  */
 object SimilarityAnalyzer {
-    const val MIN_SIMILARITY = 0.72f
+    /** Порог по умолчанию и допустимый диапазон (пользователь меняет порог в настройках приложения). */
+    const val DEFAULT_THRESHOLD = 0.72f
+    const val MIN_THRESHOLD = 0.50f
+    const val MAX_THRESHOLD = 0.95f
     const val MIN_MARGIN = 0.08f
+
+    /** Приводит порог к диапазону [MIN_THRESHOLD]..[MAX_THRESHOLD] с шагом 0.01; NaN → значение по умолчанию. */
+    fun clampThreshold(value: Float): Float {
+        if (value.isNaN()) return DEFAULT_THRESHOLD
+        val clamped = value.coerceIn(MIN_THRESHOLD, MAX_THRESHOLD)
+        return (clamped * 100f).roundToInt() / 100f
+    }
 
     private data class TargetKey(val albumName: String, val objectName: String?)
 
@@ -101,7 +112,7 @@ object SimilarityAnalyzer {
         vector: FloatArray,
         references: List<ReferenceEmbedding>,
         excludeMediaId: Long? = null,
-        minSimilarity: Float = MIN_SIMILARITY,
+        minSimilarity: Float = DEFAULT_THRESHOLD,
         minMargin: Float = MIN_MARGIN
     ): SimilarSuggestion? {
         val scored = rankedTargets(vector, references, excludeMediaId)

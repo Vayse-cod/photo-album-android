@@ -1,6 +1,7 @@
 package com.evil.photoalbum.ui
 
 import android.Manifest
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -402,7 +403,10 @@ private fun MainScaffold(
                 AlbumsScreen(
                     state = state,
                     viewModel = viewModel,
-                    onOpenAlbum = { id -> navController.navigate("album/$id") }
+                    onOpenAlbum = { id -> navController.navigate("album/$id") },
+                    onOpenGalleryAlbum = { path ->
+                        navController.navigate("gallery/${Uri.encode(path)}")
+                    }
                 )
             }
             composable("settings") {
@@ -415,6 +419,18 @@ private fun MainScaffold(
                 val albumId = entry.arguments?.getLong("albumId") ?: -1L
                 AlbumDetailScreen(
                     albumId = albumId,
+                    state = state,
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(
+                route = "gallery/{path}",
+                arguments = listOf(navArgument("path") { type = NavType.StringType })
+            ) { entry ->
+                val rawPath = entry.arguments?.getString("path").orEmpty()
+                GalleryAlbumScreen(
+                    relativePath = Uri.decode(rawPath),
                     state = state,
                     viewModel = viewModel,
                     onBack = { navController.popBackStack() }

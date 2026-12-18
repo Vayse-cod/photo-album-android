@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -50,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +65,9 @@ import com.evil.photoalbum.ui.theme.GlassHeader
 import com.evil.photoalbum.ui.theme.GlassStroke
 import com.evil.photoalbum.AppUiState
 import com.evil.photoalbum.AppViewModel
+import com.evil.photoalbum.util.SimilarityAnalyzer
 import com.evil.photoalbum.util.formatDate
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(state: AppUiState, viewModel: AppViewModel) {
@@ -71,6 +75,8 @@ fun SettingsScreen(state: AppUiState, viewModel: AppViewModel) {
         ActivityResultContracts.RequestPermission()
     ) { viewModel.refresh() }
     var showAddExcluded by remember { mutableStateOf(false) }
+    var threshold by remember { mutableStateOf(state.similarityThreshold) }
+    LaunchedEffect(state.similarityThreshold) { threshold = state.similarityThreshold }
 
     fun requestNotifications() {
         if (Build.VERSION.SDK_INT >= 33) {
@@ -164,6 +170,48 @@ fun SettingsScreen(state: AppUiState, viewModel: AppViewModel) {
                             onCheckedChange = { viewModel.setSmartRecognitionEnabled(it) }
                         )
                     }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Порог схожести для подсказок альбомов",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "${(threshold * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = threshold,
+                        onValueChange = { threshold = it },
+                        onValueChangeFinished = { viewModel.setSimilarityThreshold(threshold) },
+                        valueRange = SimilarityAnalyzer.MIN_THRESHOLD..SimilarityAnalyzer.MAX_THRESHOLD,
+                        enabled = state.smartRecognitionEnabled,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(
+                            "50% — больше подсказок",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "95% — строже",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Насколько новое фото должно быть похоже на фото из альбома, чтобы появилась подсказка «Похоже на …». По умолчанию 72%. Изменение сразу пересчитывает подсказки в очереди; при сомнении (небольшой отрыв от второго альбома) подсказка не показывается.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 SettingsCard(title = "Обновления") {

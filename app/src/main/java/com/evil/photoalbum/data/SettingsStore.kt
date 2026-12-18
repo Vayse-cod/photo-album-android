@@ -2,6 +2,7 @@ package com.evil.photoalbum.data
 
 import android.content.Context
 import com.evil.photoalbum.util.QueueViewMode
+import com.evil.photoalbum.util.SimilarityAnalyzer
 
 class SettingsStore(context: Context) {
     private val prefs = context.applicationContext
@@ -52,6 +53,15 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_MEDIA_ALBUM_SEEDED, false)
         set(value) = prefs.edit().putBoolean(KEY_MEDIA_ALBUM_SEEDED, value).apply()
 
+    /** Порог визуальной схожести (0.50..0.95): ниже — больше подсказок, выше — только уверенные совпадения. */
+    var similarityThreshold: Float
+        get() = SimilarityAnalyzer.clampThreshold(
+            prefs.getFloat(KEY_SIMILARITY_THRESHOLD, SimilarityAnalyzer.DEFAULT_THRESHOLD)
+        )
+        set(value) = prefs.edit()
+            .putFloat(KEY_SIMILARITY_THRESHOLD, SimilarityAnalyzer.clampThreshold(value))
+            .apply()
+
     companion object {
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_SEEDED = "seeded"
@@ -63,5 +73,6 @@ class SettingsStore(context: Context) {
         private const val KEY_QUEUE_VIEW_MODE = "queue_view_mode"
         private const val KEY_SMART_RECOGNIZE = "smart_recognize_enabled"
         private const val KEY_MEDIA_ALBUM_SEEDED = "media_album_seeded"
+        private const val KEY_SIMILARITY_THRESHOLD = "similarity_threshold"
     }
 }

@@ -10,6 +10,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.evil.photoalbum.data.AlbumEntity
+import com.evil.photoalbum.data.GalleryAlbum
 import com.evil.photoalbum.data.MediaItem
 import com.evil.photoalbum.data.ObjectEntity
 import com.evil.photoalbum.data.ProcessedMediaEntity
@@ -17,6 +18,7 @@ import com.evil.photoalbum.service.MediaWatchService
 import com.evil.photoalbum.update.UpdateCheckResult
 import com.evil.photoalbum.update.UpdateInfo
 import com.evil.photoalbum.util.FolderNames
+import com.evil.photoalbum.util.GalleryFolders
 import com.evil.photoalbum.util.MoveSuggestion
 import com.evil.photoalbum.util.QueueViewMode
 import com.evil.photoalbum.util.ReferenceEmbedding
@@ -66,6 +68,8 @@ data class AppUiState(
     val updateDownloading: Boolean = false,
     val updateProgress: Float? = null,
     val smartRecognitionEnabled: Boolean = true,
+    val similarityThreshold: Float = SimilarityAnalyzer.DEFAULT_THRESHOLD,
+    val galleryAlbums: List<GalleryAlbum> = emptyList(),
     val suggestions: Map<Long, MoveSuggestion> = emptyMap()
 )
 
@@ -118,6 +122,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val threshold = settings.minDateAddedSec
         val viewMode = QueueViewMode.fromKey(settings.queueViewMode)
         val smartEnabled = settings.smartRecognizeEnabled
+        val simThreshold = settings.similarityThreshold
 
         if (!access) {
             _ui.update {
@@ -130,7 +135,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     excludedFolders = excluded.sorted(),
                     thresholdSec = threshold,
                     queueViewMode = viewMode,
-                    smartRecognitionEnabled = smartEnabled
+                    smartRecognitionEnabled = smartEnabled,
+                    similarityThreshold = simThreshold
                 )
             }
             return
@@ -170,6 +176,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val existingCount = if (!onboardingDone) buildQueue(0L).size else 0
         val albumPhotos = all.filter { FolderNames.isInAlbumRoot(it.relativePath) }
         val albumUis = buildAlbumUis(albums, objects, albumPhotos)
+        val galleryAlbums = buildGalleryAlbums(all)
 
         val cachedSuggestions = HashMap<Long, ScreenSuggestion>()
         if (smartEnabled) {
@@ -204,12 +211,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 thresholdSec = threshold,
                 queueViewMode = viewMode,
                 smartRecognitionEnabled = smartEnabled,
+                similarityThreshold = simThreshold,
+                galleryAlbums = galleryAlbums,
                 suggestions = mergedSuggestions
             )
         }
         if (smartEnabled) {
             scheduleSmart(queue, albumPhotos, albumUis)
         }
+    }
+
+    private fun buildGalleryAlbums(all: List<MediaItem>): List<GalleryAlbum> {
+        val groups = all
+            .filter { GalleryFolders.isGalleryPath(it.relativePath) }
+            .groupBy { GalleryFolders.normalize(it.relativePath) }
+        if (groups.isEmpty()) return emptyList()
+        val names = GalleryFolders.displayNames(groups.keys)
+        return groups.map { (path, photos) ->
+            GalleryAlbum(
+                relativePath = path,
+                name = names[path] ?: GalleryFolders.folderName(path),
+                photos = photos
+            )
+        }.sortedBy { it.name.lowercase() }
     }
 
     private fun buildAlbumUis(
@@ -472,6 +496,106 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ---------------------------------------------------------------- Gallery albums (existing folders)
+
+    fun moveToGalleryFolder(items: List<MediaItem>, targetRelativePath: String, onDone: (Boolean) -> Unit) {
+        if (items.isEmpty()) {
+            onDone(false)
+            return
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                repository.moveToGalleryFolder(items, targetRelativePath)
+            }
+            refresh()
+            val folder = outcome.targetFolder ?: GalleryFolders.folderName(targetRelativePath)
+            when {
+                outcome.failures.isEmpty() && outcome.successCount > 0 -> {
+                    postMessage("Перенесено: ${outcome.successCount} → $folder")
+                    onDone(true)
+                }
+                outcome.successCount > 0 -> {
+                    postMessage(
+                        "Перенесено: ${outcome.successCount}, ошибок: ${outcome.failures.size}. ${outcome.failures.first()}"
+                    )
+                    onDone(true)
+                }
+                outcome.failures.isNotEmpty() -> {
+                    postMessage(outcome.failures.first())
+                    onDone(false)
+                }
+                else -> {
+                    postMessage("Фото уже в альбоме «$folder»")
+                    onDone(false)
+                }
+            }
+        }
+    }
+
+    fun renameGalleryAlbum(relativePath: String, rawNewName: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                repository.renameGalleryFolder(relativePath, rawNewName)
+            }
+            result.onSuccess {
+                refresh()
+                postMessage("Альбом переименован")
+                onDone(true)
+            }.onFailure {
+                refresh()
+                postMessage(it.message ?: "Не удалось переименовать альбом")
+                onDone(false)
+            }
+        }
+    }
+
+    fun deleteGalleryAlbum(relativePath: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    repository.deleteGalleryAlbum(relativePath)
+                }
+                refresh()
+                when {
+                    outcome.failures.isEmpty() && outcome.successCount > 0 -> {
+                        postMessage("Удалено фото: ${outcome.successCount}")
+                        onDone(true)
+                    }
+                    outcome.successCount > 0 -> {
+                        postMessage(
+                            "Удалено: ${outcome.successCount}, ошибок: ${outcome.failures.size}. ${outcome.failures.first()}"
+                        )
+                        onDone(true)
+                    }
+                    outcome.failures.isNotEmpty() -> {
+                        postMessage(outcome.failures.first())
+                        onDone(false)
+                    }
+                    else -> {
+                        postMessage("В альбоме нет фото")
+                        onDone(false)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                refresh()
+                postMessage(e.message ?: "Не удалось удалить альбом")
+                onDone(false)
+            }
+        }
+    }
+
+    fun setSimilarityThreshold(value: Float) {
+        val clamped = SimilarityAnalyzer.clampThreshold(value)
+        val changed = settings.similarityThreshold != clamped
+        settings.similarityThreshold = clamped
+        _ui.update { it.copy(similarityThreshold = clamped) }
+        if (changed && _ui.value.smartRecognitionEnabled) {
+            refresh()
+        }
+    }
+
     // ---------------------------------------------------------------- Smart recognition (OCR + визуальная схожесть)
 
     private fun scheduleSmart(queue: List<MediaItem>, albumPhotos: List<MediaItem>, albums: List<AlbumUi>) {
@@ -564,7 +688,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         )
                     }
-                    val similar = SimilarityAnalyzer.bestMatch(vector, refs, excludeMediaId = item.id)
+                    val similar = SimilarityAnalyzer.bestMatch(
+                        vector = vector,
+                        references = refs,
+                        excludeMediaId = item.id,
+                        minSimilarity = settings.similarityThreshold
+                    )
                     if (similar != null) chosen = similar
                 }
             }

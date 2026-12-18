@@ -128,6 +128,26 @@ class SimilarityAnalyzerTest {
     }
 
     @Test
+    fun thresholdIsClampedToSupportedRangeAndRoundedToPercent() {
+        assertEquals(SimilarityAnalyzer.DEFAULT_THRESHOLD, SimilarityAnalyzer.clampThreshold(Float.NaN), 0f)
+        assertEquals(0.50f, SimilarityAnalyzer.clampThreshold(0.1f), 0f)
+        assertEquals(0.95f, SimilarityAnalyzer.clampThreshold(1.5f), 0f)
+        assertEquals(0.72f, SimilarityAnalyzer.clampThreshold(0.7201f), 0f)
+        assertEquals(0.74f, SimilarityAnalyzer.clampThreshold(0.736f), 1e-6f)
+        assertEquals(0.86f, SimilarityAnalyzer.clampThreshold(0.864f), 1e-6f)
+    }
+
+    @Test
+    fun lowerUserThresholdAllowsMoreSuggestions() {
+        val refs = listOf(ref(1L, "Личное", "Семья", floatArrayOf(1f, 0f)))
+        val query = floatArrayOf(0.6f, 0.8f) // cosine 0.6
+        assertNull(SimilarityAnalyzer.bestMatch(query, refs, minSimilarity = 0.72f))
+        val suggestion = SimilarityAnalyzer.bestMatch(query, refs, minSimilarity = 0.55f)
+        assertNotNull(suggestion)
+        assertEquals("Семья", suggestion!!.objectName)
+    }
+
+    @Test
     fun emptyInputsReturnNull() {
         assertNull(SimilarityAnalyzer.bestMatch(FloatArray(0), emptyList()))
         val v = floatArrayOf(1f, 0f)
