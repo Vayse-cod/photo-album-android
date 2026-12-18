@@ -1,0 +1,462 @@
+package com.evil.photoalbum
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.provider.Settings
+import android.util.Log
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.evil.photoalbum.data.AlbumEntity
+import com.evil.photoalbum.data.MediaItem
+import com.evil.photoalbum.data.ObjectEntity
+import com.evil.photoalbum.data.ProcessedMediaEntity
+import com.evil.photoalbum.service.MediaWatchService
+import com.evil.photoalbum.util.FolderNames
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+data class AlbumUi(
+    val album: AlbumEntity,
+    val objects: List<ObjectEntity>,
+    val totalCount: Int,
+    val coverUri: Uri?,
+    val objectCounts: Map<String, Int>,
+    val unassignedCount: Int
+)
+
+data class AppUiState(
+    val loaded: Boolean = false,
+    val hasAllFilesAccess: Boolean = false,
+    val notificationsGranted: Boolean = true,
+    val onboardingDone: Boolean = false,
+    val existingCount: Int = 0,
+    val queue: List<MediaItem> = emptyList(),
+    val albumPhotos: List<MediaItem> = emptyList(),
+    val albums: List<AlbumUi> = emptyList(),
+    val backgroundWatchEnabled: Boolean = true,
+    val excludedFolders: List<String> = emptyList(),
+    val thresholdSec: Long = 0L
+)
+
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+    private val container = (application as PhotoAlbumApp).container
+    private val repository = container.repository
+    private val settings = container.settings
+    private val notificationManager = NotificationManagerCompat.from(application)
+
+    private val _ui = MutableStateFlow(AppUiState())
+    val ui: StateFlow<AppUiState> = _ui.asStateFlow()
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private val _openQueueRequests = MutableStateFlow(0)
+    val openQueueRequests: StateFlow<Int> = _openQueueRequests.asStateFlow()
+
+    private val refreshMutex = Mutex()
+    private var mediaChangeJob: Job? = null
+
+    init {
+        refresh()
+    }
+
+    // ---------------------------------------------------------------- State
+
+    fun refresh() {
+        viewModelScope.launch {
+            refreshMutex.withLock { loadState() }
+        }
+    }
+
+    private suspend fun loadState() {
+        val access = Environment.isExternalStorageManager()
+        val notifications = notificationManager.areNotificationsEnabled()
+        val onboardingDone = settings.onboardingDone
+        val watchEnabled = settings.backgroundWatchEnabled
+        val excluded = settings.excludedFolders
+        val threshold = settings.minDateAddedSec
+
+        if (!access) {
+            _ui.update {
+                it.copy(
+                    loaded = true,
+                    hasAllFilesAccess = false,
+                    notificationsGranted = notifications,
+                    onboardingDone = onboardingDone,
+                    backgroundWatchEnabled = watchEnabled,
+                    excludedFolders = excluded.sorted(),
+                    thresholdSec = threshold
+                )
+            }
+            return
+        }
+
+        val all = repository.getAllImages()
+        val processed = repository.getProcessed()
+        val albums = repository.getAlbums()
+        val objects = repository.getObjects()
+
+        val skipped = processed
+            .filter { it.status == ProcessedMediaEntity.STATUS_SKIPPED }
+            .associateBy { it.mediaId }
+        val returned = processed
+            .filter { it.status == ProcessedMediaEntity.STATUS_RETURNED }
+            .associateBy { it.mediaId }
+
+        fun buildQueue(thresholdSec: Long): List<MediaItem> = all.filter { item ->
+            if (FolderNames.isInAlbumRoot(item.relativePath)) return@filter false
+            if (FolderNames.isInExcludedFolder(item.relativePath, excluded)) return@filter false
+            val skip = skipped[item.id]
+            if (skip != null && skip.relativePath == item.relativePath && skip.displayName == item.displayName) {
+                return@filter false
+            }
+            if (thresholdSec == 0L) return@filter true
+            val ret = returned[item.id]
+            val isReturned = ret != null && ret.relativePath == item.relativePath && ret.displayName == item.displayName
+            val sec = item.dateAddedMs / 1000L
+            sec > thresholdSec || isReturned
+        }
+
+        val queue = buildQueue(threshold)
+        val existingCount = if (!onboardingDone) buildQueue(0L).size else 0
+        val albumPhotos = all.filter { FolderNames.isInAlbumRoot(it.relativePath) }
+        val albumUis = buildAlbumUis(albums, objects, albumPhotos)
+
+        _ui.update { state ->
+            state.copy(
+                loaded = true,
+                hasAllFilesAccess = true,
+                notificationsGranted = notifications,
+                onboardingDone = onboardingDone,
+                existingCount = existingCount,
+                queue = queue,
+                albumPhotos = albumPhotos,
+                albums = albumUis,
+                backgroundWatchEnabled = watchEnabled,
+                excludedFolders = excluded.sorted(),
+                thresholdSec = threshold
+            )
+        }
+    }
+
+    private fun buildAlbumUis(
+        albums: List<AlbumEntity>,
+        objects: List<ObjectEntity>,
+        albumPhotos: List<MediaItem>
+    ): List<AlbumUi> {
+        val objectsByAlbum = objects.groupBy { it.albumId }
+        return albums.map { album ->
+            val albumObjects = objectsByAlbum[album.id].orEmpty()
+            val folderToObject: Map<String, String?> = buildMap {
+                put(FolderNames.folderName(album.name, null), null)
+                albumObjects.forEach { put(FolderNames.folderName(album.name, it.name), it.name) }
+            }
+            val photos = albumPhotos.filter { folderToObject.containsKey(it.relativePath.substringAfterLast('/')) }
+            val counts = HashMap<String, Int>()
+            var unassigned = 0
+            for (photo in photos) {
+                val obj = folderToObject[photo.relativePath.substringAfterLast('/')]
+                if (obj == null) unassigned++ else counts[obj] = (counts[obj] ?: 0) + 1
+            }
+            AlbumUi(
+                album = album,
+                objects = albumObjects,
+                totalCount = photos.size,
+                coverUri = photos.firstOrNull()?.uri,
+                objectCounts = counts,
+                unassignedCount = unassigned
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------- Lifecycle & permissions
+
+    fun onResume() {
+        refresh()
+        val app = getApplication<Application>()
+        if (settings.onboardingDone && settings.backgroundWatchEnabled && Environment.isExternalStorageManager()) {
+            MediaWatchService.start(app)
+        }
+    }
+
+    fun onMediaStoreChanged() {
+        mediaChangeJob?.cancel()
+        mediaChangeJob = viewModelScope.launch {
+            delay(700)
+            refresh()
+        }
+    }
+
+    fun requestOpenQueue() {
+        _openQueueRequests.update { it + 1 }
+    }
+
+    fun openAllFilesAccessSettings() {
+        val app = getApplication<Application>()
+        val intents = listOf(
+            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${app.packageName}")),
+            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+        )
+        for (intent in intents) {
+            try {
+                app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "Не удалось открыть настройки доступа: ${e.message}")
+            }
+        }
+        postMessage("Не удалось открыть настройки доступа")
+    }
+
+    fun openBatteryOptimizationSettings() {
+        val app = getApplication<Application>()
+        val intents = listOf(
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${app.packageName}")),
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        )
+        for (intent in intents) {
+            try {
+                app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "Не удалось открыть настройки батареи: ${e.message}")
+            }
+        }
+    }
+
+    fun openInGallery(photo: MediaItem) {
+        val app = getApplication<Application>()
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(photo.uri, photo.mimeType ?: "image/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            app.startActivity(intent)
+        } catch (e: Exception) {
+            postMessage("Не найдено приложение для просмотра фото")
+        }
+    }
+
+    // ---------------------------------------------------------------- Onboarding
+
+    fun completeOnboarding(includeExisting: Boolean, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { repository.seedStarterAlbumsIfNeeded() }
+            }
+            settings.onboardingDone = true
+            settings.backgroundWatchEnabled = true
+            settings.minDateAddedSec = if (includeExisting) 0L else System.currentTimeMillis() / 1000L
+            val app = getApplication<Application>()
+            if (Environment.isExternalStorageManager()) {
+                MediaWatchService.start(app)
+            }
+            refresh()
+            onDone()
+        }
+    }
+
+    // ---------------------------------------------------------------- Queue actions
+
+    fun skipPhotos(items: List<MediaItem>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { repository.skipItems(items) }
+            }
+            result.onSuccess {
+                refresh()
+                postMessage(if (items.size == 1) "Фото оставлено как есть" else "Оставлено как есть: ${items.size}")
+            }.onFailure {
+                postMessage("Ошибка: ${it.message ?: "не удалось пропустить фото"}")
+            }
+        }
+    }
+
+    fun deletePhotos(items: List<MediaItem>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) { repository.deleteImages(items) }
+            refresh()
+            if (outcome.failures.isEmpty()) {
+                postMessage(if (items.size == 1) "Фото удалено" else "Удалено фото: ${outcome.successCount}")
+            } else {
+                postMessage("Удалено: ${outcome.successCount}, ошибок: ${outcome.failures.size}. ${outcome.failures.first()}")
+            }
+        }
+    }
+
+    fun moveToAlbum(
+        items: List<MediaItem>,
+        albumId: Long,
+        objectNameRaw: String?,
+        onDone: (Boolean) -> Unit
+    ) {
+        if (items.isEmpty()) {
+            onDone(false)
+            return
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) { repository.moveToAlbum(items, albumId, objectNameRaw) }
+            refresh()
+            val folder = outcome.targetFolder ?: "альбом"
+            when {
+                outcome.failures.isEmpty() && outcome.successCount > 0 -> {
+                    postMessage("Перенесено: ${outcome.successCount} → $folder")
+                    onDone(true)
+                }
+                outcome.successCount > 0 -> {
+                    postMessage(
+                        "Перенесено: ${outcome.successCount}, ошибок: ${outcome.failures.size}. ${outcome.failures.first()}"
+                    )
+                    onDone(true)
+                }
+                else -> {
+                    postMessage(outcome.failures.firstOrNull() ?: "Не удалось перенести фото")
+                    onDone(false)
+                }
+            }
+        }
+    }
+
+    fun rescanGallery() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.rescanGallery() }
+            refresh()
+            postMessage("Галерея пересканирована: пропущенные фото возвращены в очередь")
+        }
+    }
+
+    // ---------------------------------------------------------------- Albums
+
+    fun createAlbum(rawName: String, onCreated: (AlbumEntity?) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { repository.createAlbum(rawName) }
+            result.onSuccess { album ->
+                refresh()
+                onCreated(album)
+            }.onFailure {
+                postMessage(it.message ?: "Не удалось создать альбом")
+                onCreated(null)
+            }
+        }
+    }
+
+    fun renameAlbum(albumId: Long, rawNewName: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { repository.renameAlbum(albumId, rawNewName) }
+            result.onSuccess {
+                refresh()
+                postMessage("Альбом переименован")
+                onDone(true)
+            }.onFailure {
+                refresh()
+                postMessage(it.message ?: "Не удалось переименовать альбом")
+                onDone(false)
+            }
+        }
+    }
+
+    fun addObject(albumId: Long, rawName: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { repository.addObject(albumId, rawName) }
+            result.onSuccess {
+                refresh()
+                onDone(true)
+            }.onFailure {
+                postMessage(it.message ?: "Не удалось добавить объект")
+                onDone(false)
+            }
+        }
+    }
+
+    fun deleteObject(albumId: Long, objectName: String) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { repository.deleteObject(albumId, objectName) }
+            result.onSuccess {
+                refresh()
+                postMessage("Объект «$objectName» удалён из шаблонов")
+            }.onFailure {
+                postMessage(it.message ?: "Не удалось удалить объект")
+            }
+        }
+    }
+
+    fun deleteAlbum(albumId: Long, deleteFiles: Boolean, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { repository.deleteAlbum(albumId, deleteFiles) }
+            result.onSuccess {
+                refresh()
+                postMessage(if (deleteFiles) "Альбом удалён вместе с фото" else "Альбом удалён, фото возвращены в очередь")
+                onDone(true)
+            }.onFailure {
+                refresh()
+                postMessage(it.message ?: "Не удалось удалить альбом")
+                onDone(false)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Settings
+
+    fun setBackgroundWatchEnabled(enabled: Boolean) {
+        settings.backgroundWatchEnabled = enabled
+        val app = getApplication<Application>()
+        if (enabled) {
+            if (settings.onboardingDone && Environment.isExternalStorageManager()) {
+                MediaWatchService.start(app)
+            }
+            postMessage("Фоновая служба включена")
+        } else {
+            MediaWatchService.stop(app)
+            postMessage("Фоновая служба выключена")
+        }
+        refresh()
+    }
+
+    fun addExcludedFolder(raw: String, onDone: (Boolean) -> Unit) {
+        val normalized = FolderNames.normalizeRelativePath(raw)
+        if (normalized.isEmpty()) {
+            postMessage("Введите путь папки, например DCIM/Camera")
+            onDone(false)
+            return
+        }
+        val current = settings.excludedFolders
+        if (current.any { it.equals(normalized, ignoreCase = true) }) {
+            postMessage("Эта папка уже исключена")
+            onDone(false)
+            return
+        }
+        settings.excludedFolders = current + normalized
+        refresh()
+        onDone(true)
+    }
+
+    fun removeExcludedFolder(path: String) {
+        settings.excludedFolders = settings.excludedFolders - path
+        refresh()
+    }
+
+    private fun postMessage(message: String) {
+        _messages.tryEmit(message)
+    }
+
+    companion object {
+        private const val TAG = "AppViewModel"
+    }
+}

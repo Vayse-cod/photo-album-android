@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- cyan cut-corner frame -->
+    <path android:fillColor="#00CCFF" android:pathData="M40,26 H68 L82,40 V68 L68,82 H40 L26,68 V40 Z" />
+    <!-- dark inner photo field -->
+    <path android:fillColor="#001419" android:pathData="M43,35 H65 L73,43 V65 L65,73 H43 L35,65 V43 Z" />
+    <!-- icy sun -->
+    <path android:fillColor="#E6F3F5" android:pathData="M63,39 A5,5 0 1 0 63,49 A5,5 0 1 0 63,39 Z" />
+    <!-- faceted teal mountains -->
+    <path android:fillColor="#00AA88" android:pathData="M35,63 L49,48 L59,60 L65,53 L73,63 L73,65 L65,73 L43,73 L35,65 Z" />
+    <!-- mint ridge facet highlight -->
+    <path android:fillColor="#00FFCC" android:pathData="M65,53 L73,63 L73,65 L65,73 L59,68 L63,60 Z" />
+    <!-- two cyan orbs upper-right (inside safe zone) -->
+    <path android:fillColor="#00CCFF" android:pathData="M73,27.7 A2.3,2.3 0 1 0 73,32.3 A2.3,2.3 0 1 0 73,27.7 Z" />
+    <path android:fillColor="#66E0FF" android:pathData="M79.5,35.2 A1.3,1.3 0 1 0 79.5,37.8 A1.3,1.3 0 1 0 79.5,35.2 Z" />
+</vector>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">ФотоАльбом</string>
+    <string name="channel_watch_name">Фоновая служба</string>
+    <string name="channel_watch_desc">Постоянное уведомление о наблюдении за новыми фото</string>
+    <string name="channel_new_name">Новые фото</string>
+    <string name="channel_new_desc">Напоминание разобрать новые фото и скриншоты</string>
+</resources>

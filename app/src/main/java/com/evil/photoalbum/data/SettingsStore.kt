@@ -1,0 +1,48 @@
+package com.evil.photoalbum.data
+
+import android.content.Context
+
+class SettingsStore(context: Context) {
+    private val prefs = context.applicationContext
+        .getSharedPreferences("photo_album_settings", Context.MODE_PRIVATE)
+
+    var onboardingDone: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+        set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
+
+    var seeded: Boolean
+        get() = prefs.getBoolean(KEY_SEEDED, false)
+        set(value) = prefs.edit().putBoolean(KEY_SEEDED, value).apply()
+
+    var backgroundWatchEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BACKGROUND_WATCH, true)
+        set(value) = prefs.edit().putBoolean(KEY_BACKGROUND_WATCH, value).apply()
+
+    /** 0 — разбираем все фото; иначе — только добавленные позже указанного времени (секунды epoch). */
+    var minDateAddedSec: Long
+        get() = prefs.getLong(KEY_MIN_DATE_ADDED, 0L)
+        set(value) = prefs.edit().putLong(KEY_MIN_DATE_ADDED, value).apply()
+
+    /** Флаг для fallback-проверки через WorkManager: служба наблюдения запущена. */
+    var serviceRunning: Boolean
+        get() = prefs.getBoolean(KEY_SERVICE_RUNNING, false)
+        set(value) = prefs.edit().putBoolean(KEY_SERVICE_RUNNING, value).apply()
+
+    var workerLastCheckSec: Long
+        get() = prefs.getLong(KEY_WORKER_LAST_CHECK, 0L)
+        set(value) = prefs.edit().putLong(KEY_WORKER_LAST_CHECK, value).apply()
+
+    var excludedFolders: Set<String>
+        get() = prefs.getStringSet(KEY_EXCLUDED_FOLDERS, emptySet())?.toSet() ?: emptySet()
+        set(value) = prefs.edit().putStringSet(KEY_EXCLUDED_FOLDERS, value).apply()
+
+    companion object {
+        private const val KEY_ONBOARDING_DONE = "onboarding_done"
+        private const val KEY_SEEDED = "seeded"
+        private const val KEY_BACKGROUND_WATCH = "background_watch_enabled"
+        private const val KEY_MIN_DATE_ADDED = "min_date_added_sec"
+        private const val KEY_SERVICE_RUNNING = "service_running"
+        private const val KEY_WORKER_LAST_CHECK = "worker_last_check_sec"
+        private const val KEY_EXCLUDED_FOLDERS = "excluded_folders"
+    }
+}
